@@ -4,16 +4,21 @@ $env:WRANGLER_HIDE_BANNER='true'
 $env:NO_COLOR='1'
 $cli='.\node_modules\.bin\wrangler.cmd'
 if (!(Test-Path $cli)) {throw "Run npm ci first"}
-& $cli whoami
-$choice=Read-Host "Use the Cloudflare account above? Type YES to deploy, or LOGIN to sign in"
+$identity=& $cli whoami
+$identity | Out-Host
+if (($identity -join "`n") -notmatch 'workers_scripts\s+\(write\)') {
+ Write-Host 'Cloudflare Workers Scripts write permission is missing. Opening the authorization page.'
+ $choice='LOGIN'
+} else {
+ $choice=Read-Host "Use the Cloudflare account above? Type YES to deploy, or LOGIN to sign in"
+}
 if ($choice -ceq 'LOGIN'){
- & $cli login --use-keyring --scopes account:read user:read workers:write
+ & $cli login --use-keyring --scopes account:read user:read workers:write workers_scripts:write
  if ($LASTEXITCODE) {throw "Login failed"}
 } elseif ($choice -cne "YES" -or $LASTEXITCODE) {throw "Login required"}
-$output=& $cli deploy
-$output | Out-Host
+& $cli deploy | Tee-Object -Variable deployLog | Out-Host
 if ($LASTEXITCODE) {throw "Deploy failed"}
-$url=[regex]::Match(($output -join ' '),'https://photomap-uploads\.[a-z0-9-]+\.workers\.dev').Value
+$url=[regex]::Match(($deployLog -join ' '),'https://photomap-uploads\.[a-z0-9-]+\.workers\.dev').Value
 if (!$url) {throw "Missing workers.dev URL"}
 $secret=Read-Host 'Paste fine-grained Contents write token for PhotoMap-Photos only' -AsSecureString
 if (!$secret.Length) {throw "Missing token"}
