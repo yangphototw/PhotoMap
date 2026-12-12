@@ -5,6 +5,7 @@ import './style.css'
 import samples from './samples.json'
 import {createIcons,Aperture,Map,Layers,Plus,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
 import exifr from 'exifr'
+import {connect,endpoint,owned,recent,submit} from './community.js'
 import {cameraData,cameraFields,issueCamera} from './camera.js'
 
 function settings(camera){
@@ -32,7 +33,8 @@ modal.onclick=e=>{if(e.target===modal) {
  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)modal.close()
 }}
 let shared=[],mine=[],filter=0,choices=JSON.parse(localStorage.getItem('choices')||'{}'),historyStack=[],busy=false
-const all=()=>[...mine,...shared,...samples]
+let community=[],pending=new globalThis.Map(),sending=false
+const all=()=>[...mine,...community,...shared,...samples]
 const pos=s=>[s.lat,s.lng]
 const coords=s=>pos(s).map(x=>x.toFixed(5)).join(', ')
 const map=L.map('map',{zoomControl:false,zoomSnap:.25}).setView([25.1,121.65],10)
@@ -43,7 +45,7 @@ function pin(s,count){
  return L.divIcon({className:'pin',iconSize:[64,64],html:`<img src="${s.img}" alt="${safe(s.title)}">${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
 }
 const pins=new MarkerClusterGroup({maxClusterRadius:82,animate:false,iconCreateFunction:g=>pin(g.getAllChildMarkers()[0].options.spot,g.getChildCount())}).addTo(map)
-const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,s.local][filter]&&[s.title,s.area,s.author].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))
+const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,s.local||owned.has(s.id)][filter]&&[s.title,s.area,s.author].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))
 function fit(items=visible()){if(items.length)map.fitBounds(items.map(pos),{padding:[54,78],maxZoom:14})}
 const controls=L.control({position:'topright'})
 controls.onAdd=()=>{
@@ -86,7 +88,7 @@ function detail(s){
  <div class="pad"><small>${s.link?'示範景點':s.local?'僅此裝置':'社群投稿'} ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${coords(s)}</p>
  <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  ${s.local?`<button id="delete">${icon('trash-2')}刪除</button>`:`<button id="copy">${icon('copy')}分享</button>`}</div>
- <p>${s.local?'<button id="publish">公開投稿到 GitHub ↗</button>':`<a target="_blank" rel="noopener" href="${s.link||github+'/issues/'+s.number}">${s.link?'Unsplash 照片來源':'留言與查看投稿'} ↗</a>`}</p></div>`)
+ <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:s.local?'<button id="publish">公開投稿到 GitHub ↗</button>':`<a target="_blank" rel="noopener" href="${s.link||github+'/issues/'+s.number}">${s.link?'Unsplash 照片來源':'留言與查看投稿'} ↗</a>`}</p></div>`)
  let i=0
  const step=d=>{$('.hero img').src=pics[i=(i+d+pics.length)%pics.length];$('#details').hidden=i!==0}
  if(pics.length>1){$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1)}
@@ -94,7 +96,7 @@ function detail(s){
  $('#want').onclick=()=>{choose(s,choices[s.id]===1?0:1);modal.close()}
  if(s.local){
  $('#delete').onclick=async()=>{if(confirm('刪除此裝置上的景點？')){await save(s,true);modal.close();render()}}
- $('#publish').onclick=()=>publish(s)
+ $('#publish').onclick=()=>{if(!endpoint||confirm('要將照片、署名、座標和拍攝資訊公開到 GitHub 嗎？'))publish(s)}
  }else $('#copy').onclick=async()=>{const url=location.href.split('#')[0].split('?')[0]+'?spot='+s.id;try{await navigator.clipboard.writeText(url);$('#copy').textContent='已複製'}catch{prompt('景點連結',url)}}
 }
 function page(explore){
@@ -172,9 +174,11 @@ function upload(file,p=map.getCenter()){
  <input name="title" required maxlength="60" placeholder="景點名稱" aria-label="景點名稱">
  <div class="row"><input id="place" placeholder="地名、座標或含座標的地圖網址"><button type="button" id="find">定位</button></div>
  <div id="mini"></div><small id="location"></small>
+ ${endpoint?'<input name="nickname" maxlength="24" placeholder="公開署名（選填，預設匿名）">':''}
  <input name="note" maxlength="240" placeholder="拍攝心得（選填）">
  <small id="status">可點地圖調整位置，公開前請確認座標。</small>
- <div class="row"><button disabled>只存此裝置</button><button disabled class="primary" value="public">公開投稿 ↗</button></div></form>`)
+ <small>${endpoint?'公開後所有人可看到照片、座標、署名和拍攝資訊。每張上限 2 MB，請勿上傳敏感位置。':'公開投稿需登入 GitHub 並附加照片。'}</small>
+ <div class="row"><button disabled>只存此裝置</button><button disabled class="primary" value="public">${endpoint?'一鍵公開上傳':'公開投稿 ↗'}</button></div></form>`)
  const form=$('#upload'),input=$('#drop input'),preview=$('#drop img'),status=$('#status')
  const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini);modal.addEventListener('close',()=>mini.remove(),{once:true})
  const marker=L.marker(p,{icon:L.divIcon({className:'dot'}),draggable:true}).addTo(mini)
@@ -219,9 +223,9 @@ function upload(file,p=map.getCenter()){
  form.onsubmit=async e=>{
  e.preventDefault()
  const title=form.elements.namedItem('title').value.trim()
- if(!img||!title)return
+ if(!img||!title||sending)return
  const {lat,lng}=marker.getLatLng().wrap()
- const s={id:crypto.randomUUID(),local:true,lat,lng,img,title,note:form.note.value.trim(),camera,author:'我',time:Date.now()}
+ const s={id:crypto.randomUUID(),local:true,lat,lng,img,title,note:form.note.value.trim(),camera,author:form.nickname?.value.trim()||'我',time:Date.now()}
  try{await save(s)}catch{status.textContent='本機儲存失敗，請檢查瀏覽器空間。';return}
  filter=0;query.value='';page(false);map.setView(pos(s),14)
  if(e.submitter?.value==='public')publish(s)
@@ -232,7 +236,27 @@ $('#add').onclick=()=>upload()
 map.on('click',e=>{if(!map._popup?.isOpen())upload(null,e.latlng)})
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)upload(e.dataTransfer.files[0])}
-function publish(s){
+async function publish(s){
+ if(!endpoint)return legacy(s)
+ if(sending)return
+ sending=true
+ dialog('<div class="pad"><h2>上傳中…</h2><p>照片已儲存在本機，請稍候。</p></div>')
+ const progress=modal.firstChild
+ try{
+  const row=await submit(s)
+  pending.set(row.id,{row,until:Date.now()+60000})
+  community=[row,...community.filter(p=>p.id!==s.id)]
+  try{await save(s,true)}catch{mine=mine.filter(x=>x.id!==s.id)}
+  if(modal.firstChild===progress)modal.close()
+  render();toast('已公開上傳到 GitHub')
+ }catch(err){
+  if(modal.firstChild===progress){
+   dialog(`<div class="pad"><h2>尚未確認上傳</h2><p>${safe(err.message)}</p><p>已保留本機副本，可從「我的上傳」重試。</p><button class="primary" id="retry">重試</button></div>`)
+   $('#retry').onclick=()=>publish(s)
+  }else toast('未確認上傳，請在我的上傳中重試')
+ }finally{sending=false}
+}
+function legacy(s){
  const body=`PhotoMap: ${coords(s)}\n${s.note.replace(/@/g,'＠')}\n${s.camera?'PhotoMap-EXIF: '+JSON.stringify(s.camera).replace(/@/g,'＠')+'\n':''}\n<!-- 請在下方貼上照片，等待圖片上傳完成後送出 -->\n\n`
  const url=github+'/issues/new?'+new URLSearchParams({title:'[PhotoMap] '+s.title.replace(/@/g,'＠'),body})
  dialog(`<div class="pad"><h2>公開到 GitHub</h2><p>本機已儲存。送出後，所有人都能看到照片、選定座標、拍攝資訊與 GitHub 帳號。</p>
@@ -269,13 +293,28 @@ async function sync(){
  }catch{toast('GitHub 暫時無法同步，仍可瀏覽本機景點')}
  finally{syncing=false}
 }
+async function refreshCommunity(){
+ if(!endpoint||document.hidden)return
+ try{
+  const rows=await recent()
+  for(const [key,p] of pending){
+   if(rows.some(row=>row.id===key)||p.until<Date.now())pending.delete(key)
+   else rows.unshift(p.row)
+  }
+  if(JSON.stringify(rows)!==JSON.stringify(community)){
+   community=rows
+   render()
+   if(!modal.open&&deck.hidden&&map.getZoom()<=11)fit()
+  }
+ }catch{toast('社群照片暫時無法更新')}
+}
 async function init(){
  try{mine=await new Promise((resolve,reject)=>{db.then(d=>{const r=d.transaction('spots').objectStore('spots').getAll();r.onsuccess=()=>resolve(r.result.sort((a,b)=>b.time-a.time));r.onerror=reject},reject)})}catch{toast('無法讀取本機儲存空間')}
  page(false);fit()
- await sync()
+ await Promise.all([sync(),connect().then(refreshCommunity)])
  const spot=all().find(s=>s.id===new URLSearchParams(location.search).get('spot'))
  if(spot&&!modal.open)detail(spot)
- setInterval(sync,120000);window.onfocus=sync
+ setInterval(sync,120000);setInterval(refreshCommunity,20000);window.onfocus=()=>{sync();refreshCommunity()}
 }
 init()
 

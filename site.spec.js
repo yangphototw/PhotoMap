@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test'
+test.beforeEach(async({page})=>{await page.route('**/uploads.json',r=>r.fulfill({json:{url:''}}))})
 for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
  page.on('pageerror',e=>console.error(e.message))
  await page.setViewportSize({width,height:820})
@@ -120,5 +121,57 @@ test('GPS, exposure data and public submission round trip',async({page})=>{
   await page.click('#skip')
   await page.waitForTimeout(350)
  }
+})
+
+
+import worker,{jpeg,record} from './worker/index.js'
+test('anonymous submission with simulated GitHub and rate limit',async({page})=>{
+ const url='https://photomap-uploads.test.workers.dev'
+ const allow='http://127.0.0.1:4196'
+ const headers={'Access-Control-Allow-Origin':allow}
+ const items=[]
+ let calls=0
+ await page.route('**/uploads.json',r=>r.fulfill({json:{url}}))
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
+ await page.route(url+'/health',r=>r.fulfill({headers,json:{ready:true}}))
+ await page.route(url+'/spots',r=>r.fulfill({headers,json:items}))
+ await page.route('https://raw.githubusercontent.com/**',r=>r.fulfill({body:taggedJpeg(),contentType:'image/jpeg'}))
+ await page.route(url+'/upload',async r=>{
+  const request=r.request()
+  const body=request.postDataBuffer()
+  const req=new Request(request.url(),{method:'POST',headers:{origin:'https://yangphototw.github.io',
+   'content-length':String(body.length),'content-type':request.headers()['content-type']},body})
+  const env={PHOTOS_TOKEN:'test',UPLOADS:{limit:()=>({success:++calls>1})},TOTAL:{limit:()=>({success:true})}}
+  const orig=global.fetch
+  try{
+   global.fetch=async(path,opts)=>{
+    if(path.endsWith('/commits/main'))return Response.json({sha:'head',commit:{tree:{sha:'base'}}})
+    if(path.includes('/contents/'))return Response.json({content:'W10='})
+    if(path.endsWith('/git/trees'))items.push(...JSON.parse(JSON.parse(opts.body).tree[1].content))
+    return Response.json({sha:'abc'})
+   }
+   const res=await worker.fetch(req,env)
+   await r.fulfill({status:res.status,headers,json:await res.json()})
+  }finally{global.fetch=orig}
+ })
+ await page.goto('/')
+ await page.waitForResponse(r=>r.url()===url+'/spots',{timeout:1000}).catch(()=>{})
+ await page.click('#add')
+ await page.fill('[name=nickname]','旅行者')
+ await page.setInputFiles('input[type=file]',{name:'test.jpg',mimeType:'image/jpeg',buffer:taggedJpeg()})
+ await page.fill('[name=title]','新景點')
+ await page.click('[value=public]')
+ await expect(page.locator('dialog')).toContainText('每分鐘最多 3 次')
+ await page.click('#retry')
+ await expect(page.locator('dialog')).not.toBeVisible()
+ expect(items).toHaveLength(1)
+ expect(items[0].camera.iso).toBe(400)
+ expect(items[0].author).toBe('旅行者')
+ await page.reload()
+ await expect(page.locator('article')).toHaveCount(7)
+ await expect(page.locator('article').first()).toContainText('新景點')
+ expect(()=>jpeg(new Uint8Array(12))).toThrow()
+ expect(()=>jpeg(new Uint8Array(2097153))).toThrow()
+ expect(()=>record({...items[0],lat:110})).toThrow()
 })
 

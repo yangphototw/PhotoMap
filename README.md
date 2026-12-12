@@ -23,3 +23,16 @@
 ## 照片中繼資料
 
 網站在瀏覽器內讀取原檔的 EXIF，依 GPS 設定位置，可再手動修改。光圈、快門、ISO、焦距及相機型號隨照片記錄儲存，缺少欄位時顯示「—」。公開投稿會將參數寫入 Issue 內文的 PhotoMap-EXIF 行，請保留該行。若手動附加多張照片，這組參數只對應第一張。舊照片未儲存的參數無法回推。
+
+## 站內匿名投稿
+
+當 uploads.json 有設定且 Worker 回報就緒時，表單顯示「一鍵公開上傳」。使用者無須 GitHub 帳號，署名選填。照片存入 [PhotoMap-Photos](https://github.com/yangphototw/PhotoMap-Photos) 的 photos/，地點與拍攝參數放在 index.json。其他訪客每 20 秒重新檢查，快取會讓更新稍有延遲。既有 Issues 仍可顯示。尚未開通時沿用上方 GitHub 投稿方式。
+
+### 維護者啟用步驟
+
+1. 用 [GitHub 細粒度權杖](https://github.com/settings/personal-access-tokens/new?name=PhotoMap-Uploads&contents=write) 限定 Only select repositories → PhotoMap-Photos，僅給 Contents 讀寫及預設 Metadata 讀取。記下到期日。勿將權杖存入原始碼、uploads.json、命令列或聊天。
+2. 在本專案的 PowerShell 執行 `.\worker\enable.ps1`。未登入時輸入 LOGIN 走瀏覽器授權，已登入正確帳戶時輸入 YES。Windows 需要系統金鑰圈支援，本機已安裝。若帳號尚未開通 workers.dev，依 Wrangler 提示設定子網域。
+3. 等到隱藏輸入提示再貼權杖。腳本透過 Wrangler 傳至 Worker 的 PHOTOS_TOKEN secret，檢查服務後僅提交兩份 uploads.json 網址並推送 main。GitHub Pages 部署完成後重整。更換到期權杖可用 `npx wrangler secret put PHOTOS_TOKEN`。
+4. 查看景點詳情中的投稿編號，在本機執行 `.\worker\remove-photo.ps1 -Id 投稿編號`，核對後輸入 DELETE。此操作使用管理員 GitHub 權限，從最新版本移除照片與索引，歷史提交和快取仍可能保留原檔。僅適用於新照片庫，舊 Issue 請於 GitHub 關閉。
+
+單張限 2 MiB、長邊 1920px，限一般基線 JPEG。每個 Cloudflare 節點每 IP 約 3 次／分鐘、總共約 12 次／分鐘。照片清單限 250 筆或 300 MiB（不含 Git 歷史）。匿名投稿不含人工審核，署名無身分驗證。請勿公開敏感內容。

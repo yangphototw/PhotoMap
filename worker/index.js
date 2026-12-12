@@ -1,0 +1,126 @@
+const site='https://yangphototw.github.io'
+const origin='https://api.github.com/repos/yangphototw/PhotoMap-Photos'
+const idPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+const MB=1024*1024
+function check(ok,message,status=400){
+ if(!ok)throw Object.assign(new Error(message),{status})
+}
+function cleanText(value,max){
+ check(typeof value==='string'&&value.length<=max,'文字格式或長度不符')
+ return value.replace(/[\x00-\x1f\x7f]/g,' ').trim()
+}
+function cleanCamera(d){
+ if(!d)return null
+ const result={model:cleanText(d.model||'',60)}
+ for(const k of ['aperture','seconds','iso','mm']){
+  const n=d[k]
+  result[k]=Number.isFinite(n)&&n>0&&n<1e9?n:null
+ }
+ return result
+}
+export function record(input){
+ const {lat,lng,id}=input
+ check(typeof id==='string'&&idPattern.test(id),'投稿編號格式錯誤')
+ check(Number.isFinite(lat)&&Math.abs(lat)<=90&&Number.isFinite(lng)&&Math.abs(lng)<=180,'座標無效')
+ const title=cleanText(input.title,60)
+ check(title,'請填寫景點名稱')
+ return {id,title,note:cleanText(input.note||'',240),lat:+lat.toFixed(5),lng:+lng.toFixed(5),
+  author:cleanText(input.author||'',24)||'匿名攝影師',camera:cleanCamera(input.camera),time:Date.now()}
+}
+// Accept a single baseline JPEG scan from canvas. Strip APP and comment segments.
+export function jpeg(bytes){
+ const bad='請使用網站處理後的 JPEG 照片'
+ check(bytes.length<=2*MB,'單張照片須小於 2 MB',413)
+ check(bytes[0]===255&&bytes[1]===216,bad)
+ const parts=[bytes.subarray(0,2)]
+ let i=2,frame=false
+ while(i<bytes.length){
+  const marker=bytes[i+1],len=bytes[i+2]*256+bytes[i+3]
+  check(bytes[i]===255&&len>=2&&i+len+2<=bytes.length,bad)
+  if(marker===192){
+   const h=bytes[i+5]*256+bytes[i+6],w=bytes[i+7]*256+bytes[i+8]
+   check(!frame&&len>=11&&w>0&&h>0&&w<=1920&&h<=1920,bad)
+   frame=true
+  }else if(marker===218){
+   check(frame&&len>=8&&bytes.at(-2)===255&&bytes.at(-1)===217,bad)
+   for(let j=i+len+2;j<bytes.length-2;j++){
+    if(bytes[j]===255){const code=bytes[++j];check(code===0||(code>=208&&code<=215),bad)}
+   }
+   parts.push(bytes.subarray(i))
+   return new Blob(parts,{type:'image/jpeg'})
+  }else check([196,219,221,254].includes(marker)||(marker>=224&&marker<=239),bad)
+  if(marker<224)parts.push(bytes.subarray(i,i+len+2))
+  i+=len+2
+ }
+ check(false,bad)
+}
+function encode(bytes){
+ let s=''
+ for(let i=0;i<bytes.length;i+=16384)s+=String.fromCharCode(...bytes.subarray(i,i+16384))
+ return btoa(s)
+}
+export async function store(env,item,photo){
+ async function git(path,body,method=body?'POST':'GET'){
+  const res=await fetch(origin+path,{method,headers:{Authorization:'Bearer '+env.PHOTOS_TOKEN,
+   'User-Agent':'PhotoMap-Worker','Content-Type':'application/json',Accept:'application/vnd.github+json'},
+   body:body?JSON.stringify(body):undefined})
+  if(res.status===404&&path.startsWith('/contents/index.json'))return null
+  check(res.ok,'照片庫忙碌中，請稍後重試',res.status===422?409:503)
+  return res.json()
+ }
+ const head=await git('/commits/main')
+ const index=await git('/contents/index.json?ref='+head.sha)
+ const list=index?JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(index.content),c=>c.charCodeAt(0)))):[]
+ const existing=list.find(x=>x.id===item.id)
+ if(existing)return existing
+ check(list.length<250&&list.reduce((a,x)=>a+x.size,0)+photo.size<=300*MB,'照片庫已滿，請聯絡管理員',507)
+ const blob=await git('/git/blobs',{encoding:'base64',content:encode(new Uint8Array(await photo.arrayBuffer()))})
+ const row={...item,size:photo.size}
+ const tree=await git('/git/trees',{base_tree:head.commit.tree.sha,tree:[
+  {path:'photos/'+item.id+'.jpg',mode:'100644',type:'blob',sha:blob.sha},
+  {path:'index.json',mode:'100644',type:'blob',content:JSON.stringify([row,...list])}
+ ]})
+ const commit=await git('/git/commits',{message:'Add photo '+item.id,tree:tree.sha,parents:[head.sha]})
+ await git('/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
+ return row
+}
+export default {
+ async fetch(req,env){
+  const headers={'Access-Control-Allow-Origin':site,'Access-Control-Allow-Methods':'GET,POST,OPTIONS',
+   'Access-Control-Allow-Headers':'Content-Type','Cache-Control':'no-store','Vary':'Origin'}
+  const reply=(object,status=200)=>Response.json(object,{headers,status})
+  try{
+   const path=new URL(req.url).pathname
+   if(path==='/health')return reply({ready:!!env.PHOTOS_TOKEN})
+   if(path==='/spots'&&req.method==='GET'){
+    const key=new Request(new URL('/spots',req.url))
+    const cached=await caches.default.match(key)
+    if(cached)return cached
+    const res=await fetch(origin+'/contents/index.json',{
+     headers:{'User-Agent':'PhotoMap-Worker',Accept:'application/vnd.github.raw+json',Authorization:'Bearer '+env.PHOTOS_TOKEN}
+    })
+    check(res.ok,'照片清單暫時無法讀取',503)
+    const response=Response.json(await res.json(),{headers:{...headers,'Cache-Control':'public, max-age=15'}})
+    await caches.default.put(key,response.clone())
+    return response
+   }
+   check(path==='/upload','無此路徑',404)
+   check(req.headers.get('origin')===site,'來源不符',403)
+   if(req.method==='OPTIONS')return new Response(null,{headers,status:204})
+   check(req.method==='POST','不支援此操作',405)
+   check(env.PHOTOS_TOKEN,'投稿服務尚未開通',503)
+   const ip=req.headers.get('CF-Connecting-IP')||'unknown'
+   check((await env.UPLOADS.limit({key:ip})).success,'每分鐘最多 3 次，請稍後再試',429)
+   const size=Number(req.headers.get('content-length'))
+   check(size>0&&size<=2*MB+16384,'請選擇小於 2 MB 的照片',413)
+   check(req.headers.get('content-type')?.startsWith('multipart/form-data'),'格式錯誤')
+   const form=await req.formData()
+   const file=form.get('photo'),meta=form.get('spot')
+   check(file instanceof File&&typeof meta==='string'&&meta.length<=4096,'缺少照片或地點')
+   const item=record(JSON.parse(meta))
+   const photo=jpeg(new Uint8Array(await file.arrayBuffer()))
+   check((await env.TOTAL.limit({key:'all'})).success,'目前投稿人數較多，請稍後再試',429)
+   return reply(await store(env,item,photo),201)
+  }catch(e){return reply({error:e.status?e.message:'無法完成投稿，請檢查照片或稍後重試'},e.status||500)}
+ }
+}

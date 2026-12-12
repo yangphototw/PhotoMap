@@ -21,5 +21,8 @@
     "opencc-js": "^1.4.2",
     "protomaps-leaflet": "^5.1.0",
     "vite": "^8.4.2"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
   }
 }
