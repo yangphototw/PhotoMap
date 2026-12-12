@@ -1,0 +1,269 @@
+import L from 'leaflet'
+import {MarkerClusterGroup} from 'leaflet.markercluster'
+import 'leaflet/dist/leaflet.css'
+import './style.css'
+import samples from './samples.json'
+import {createIcons,Aperture,Map,Layers,Plus,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
+import exifr from 'exifr'
+
+const $=s=>document.querySelector(s)
+const icons=()=>createIcons({icons:{Aperture,Map,Layers,Plus,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check}})
+const icon=name=>`<i data-lucide="${name}"></i>`
+const safe=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const repo='yangphototw/PhotoMap', github='https://github.com/'+repo
+const modal=$('#modal'), query=$('#search input'), deck=$('#explore')
+let timer
+function toast(s){$('#toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',3600)}
+function dialog(html){
+ modal.innerHTML=`<button class="close" aria-label="關閉">${icon('x')}</button>${html}`
+ $('.close').onclick=()=>modal.close()
+ icons()
+ if(!modal.open)modal.showModal()
+ modal.scrollTop=0
+}
+modal.onclick=e=>{if(e.target===modal) {
+ const b=modal.getBoundingClientRect()
+ if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)modal.close()
+}}
+let shared=[],mine=[],filter=0,choices=JSON.parse(localStorage.getItem('choices')||'{}'),historyStack=[],busy=false
+const all=()=>[...mine,...shared,...samples]
+const pos=s=>[s.lat,s.lng]
+const coords=s=>pos(s).map(x=>x.toFixed(5)).join(', ')
+const map=L.map('map',{zoomControl:false,zoomSnap:.25}).setView([25.1,121.65],10)
+function base(m){L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(m)}
+base(map)
+L.control.zoom({position:'bottomright'}).addTo(map)
+function pin(s,count){
+ return L.divIcon({className:'pin',iconSize:[64,64],html:`<img src="${s.img}" alt="${safe(s.title)}">${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
+}
+const pins=new MarkerClusterGroup({maxClusterRadius:82,animate:false,iconCreateFunction:g=>pin(g.getAllChildMarkers()[0].options.spot,g.getChildCount())}).addTo(map)
+const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,s.local][filter]&&[s.title,s.area,s.author].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))
+function fit(items=visible()){if(items.length)map.fitBounds(items.map(pos),{padding:[54,78],maxZoom:14})}
+const controls=L.control({position:'topright'})
+controls.onAdd=()=>{
+ const el=L.DomUtil.create('div','tools')
+ el.innerHTML=`<button title="顯示所有景點">${icon('maximize')}</button><button title="我的位置">${icon('locate-fixed')}</button>`
+ el.firstChild.onclick=()=>fit()
+ el.lastChild.onclick=()=>navigator.geolocation.getCurrentPosition(({coords:c})=>map.setView([c.latitude,c.longitude],15),()=>toast('無法定位，請確認定位權限'))
+ L.DomEvent.disableClickPropagation(el)
+ return el
+}
+controls.addTo(map)
+function choose(s,value){
+ historyStack.push([s.id,choices[s.id]])
+ if(value)choices[s.id]=value
+ else delete choices[s.id]
+ localStorage.setItem('choices',JSON.stringify(choices))
+ render()
+}
+function render(){
+ const items=visible()
+ $('#filters').innerHTML=['全部','想去','略過','我的上傳'].map((n,i)=>`<button class="${i===filter?'active':''}">${i===1?icon('heart'):''}${n}</button>`).join('')
+ $('#filters').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{filter=i;query.value='';render();fit()})
+ $('#summary').innerHTML=`<strong>攝影景點</strong><small>${items.length} 個地點</small>`
+ $('#list').innerHTML=items.map(s=>`<article><img src="${s.img}" alt=""><button class="info"><strong>${safe(s.title)}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
+ pins.clearLayers()
+ items.forEach((s,i)=>{
+  const row=$('#list').children[i]
+  row.onclick=()=>detail(s)
+  row.lastChild.onclick=e=>{e.stopPropagation();choose(s,choices[s.id]===1?0:1)}
+  pins.addLayer(L.marker(pos(s),{spot:s,icon:pin(s),title:s.title}).on('click',()=>detail(s)))
+ })
+ if(!deck.hidden&&!busy)swipe()
+ icons()
+}
+function detail(s){
+ $('main').classList.remove('show')
+ if(deck.hidden)map.panTo(pos(s))
+ const pics=s.pics||[s.img]
+ dialog(`<div class="hero"><img src="${s.img}" alt="${safe(s.title)}">${pics.length>1?'<button id="prev">‹</button><button id="next">›</button>':''}</div>
+ <div class="pad"><small>${s.link?'示範景點':s.local?'僅此裝置':'社群投稿'} ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${coords(s)}</p>
+ <p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
+ ${s.local?`<button id="delete">${icon('trash-2')}刪除</button>`:`<button id="copy">${icon('copy')}分享</button>`}</div>
+ <p>${s.local?'<button id="publish">公開投稿到 GitHub ↗</button>':`<a target="_blank" rel="noopener" href="${s.link||github+'/issues/'+s.number}">${s.link?'Unsplash 照片來源':'留言與查看投稿'} ↗</a>`}</p></div>`)
+ let i=0
+ const step=d=>{$('.hero img').src=pics[i=(i+d+pics.length)%pics.length]}
+ if(pics.length>1){$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1)}
+ $('.hero img').onclick=()=>$('.hero').classList.toggle('full')
+ $('#want').onclick=()=>{choose(s,choices[s.id]===1?0:1);modal.close()}
+ if(s.local){
+ $('#delete').onclick=async()=>{if(confirm('刪除此裝置上的景點？')){await save(s,true);modal.close();render()}}
+ $('#publish').onclick=()=>publish(s)
+ }else $('#copy').onclick=async()=>{const url=location.href.split('#')[0].split('?')[0]+'?spot='+s.id;try{await navigator.clipboard.writeText(url);$('#copy').textContent='已複製'}catch{prompt('景點連結',url)}}
+}
+function page(explore){
+ if(modal.open)modal.close()
+ deck.hidden=!explore;$('main').hidden=explore
+ $('#mapTab').classList.toggle('selected',!explore)
+ $('#swipeTab').classList.toggle('selected',explore)
+ $('main').classList.remove('show')
+ map.invalidateSize()
+ render()
+}
+$('#mapTab').onclick=()=>{page(false);fit()}
+$('#swipeTab').onclick=()=>page(true)
+$('#mobileList').onclick=()=>$('main').classList.toggle('show')
+function swipe(){
+ const left=all().filter(s=>!choices[s.id]),s=left[0]
+ deck.innerHTML=`<div class="progress">還有 ${left.length} 個景點 <button id="saved">♥ 想去 ${all().filter(x=>choices[x.id]===1).length}</button></div>
+ ${s?`<div id="card"><img draggable="false" src="${s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${icon('camera')} ${safe(s.author)}</div><b></b></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
+ <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
+ $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
+ $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();if(v)choices[id]=v;else delete choices[id];localStorage.setItem('choices',JSON.stringify(choices));render()}
+ if(!s){$('#review').onclick=()=>{if(confirm('清除想去與略過紀錄，重新開始？')){choices={};historyStack=[];localStorage.removeItem('choices');render()}};return}
+ const card=$('#card')
+ function move(x){card.style.transform=`translateX(${x}px) rotate(${x/19}deg)`;const tag=card.lastChild;tag.textContent=x>0?'想去':'略過';tag.style.opacity=Math.min(Math.abs(x)/85,1);tag.style.color=x>0?'#78ffc9':'#ff9e86'}
+ function vote(v){if(busy)return;busy=true;card.style.transition='.24s';move(v*innerWidth);setTimeout(()=>{busy=false;choose(s,v)},240)}
+ $('#skip').onclick=()=>vote(-1);$('#yes').onclick=()=>vote(1)
+ let start
+ card.onpointerdown=e=>{if(busy||!e.isPrimary)return;card.setPointerCapture(e.pointerId);start=e.clientX;card.style.transition='none'}
+ card.onpointermove=e=>{if(start!=null&&e.isPrimary)move(e.clientX-start)}
+ card.onpointercancel=()=>{start=null;move(0)}
+ card.onpointerup=e=>{if(start==null||!e.isPrimary)return;const dx=e.clientX-start;start=null;if(Math.abs(dx)>68)vote(Math.sign(dx));else{card.style.transition='.2s';move(0);if(Math.abs(dx)<6)detail(s)}}
+}
+document.onkeydown=e=>{if(modal.open||deck.hidden||busy)return;if(e.key==='ArrowLeft')$('#skip').click();if(e.key==='ArrowRight')$('#yes').click()}
+
+
+function valid(lat,lng){return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180}
+async function locate(text,m){
+ const pair=text.match(/(?:^|@|[?&](?:q|query)=)(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)/)||text.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/)
+ if(pair&&valid(+pair[1],+pair[2]))return [+pair[1],+pair[2]]
+ if(!text||text.startsWith('http'))throw Error('請輸入地名或緯度、經度')
+ const {lat,lng}=m.getCenter()
+ const r=await fetch(`https://photon.komoot.io/api/?limit=1&lat=${lat}&lon=${lng}&q=${encodeURIComponent(text)}`,{signal:AbortSignal.timeout(7500)})
+ const p=(await r.json()).features[0]
+ if(!p)throw Error('找不到這個地點')
+ return p.geometry.coordinates.reverse()
+}
+query.oninput=render
+$('#search').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+ const p=visible().length?null:await locate(query.value.trim(),map)
+ if(p){query.value='';filter=0;render();map.setView(p,15);L.popup().setLatLng(p).setContent(coords(map.getCenter())).openOn(map)}
+ else fit()
+ $('main').classList.remove('show');query.blur()
+ }catch{toast('找不到地點，請試試其他名稱或座標')}
+}
+const db=new Promise((resolve,reject)=>{
+ const req=indexedDB.open('photomap',1)
+ req.onupgradeneeded=()=>req.result.createObjectStore('spots',{keyPath:'id'})
+ req.onsuccess=()=>resolve(req.result)
+ req.onerror=()=>reject(req.error)
+})
+async function save(s,remove=false){
+ const tx=(await db).transaction('spots','readwrite')
+ const store=tx.objectStore('spots')
+ if(remove)store.delete(s.id);else store.put(s)
+ await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=reject})
+ mine=mine.filter(x=>x.id!==s.id)
+ if(!remove)mine.unshift(s)
+}
+function upload(file,p=map.getCenter()){
+ dialog(`<form class="pad" id="upload"><h2>上傳照片</h2>
+ <label id="drop"><input type="file" accept="image/*" hidden><span>${icon('camera')} 選擇照片或拖曳至此</span><img hidden></label>
+ <input name="title" required maxlength="60" placeholder="景點名稱" aria-label="景點名稱">
+ <div class="row"><input id="place" placeholder="地名、座標或含座標的地圖網址"><button type="button" id="find">定位</button></div>
+ <div id="mini"></div><small id="location"></small>
+ <input name="note" maxlength="240" placeholder="拍攝心得（選填）">
+ <small id="status">可點地圖調整位置，公開前請確認座標。</small>
+ <div class="row"><button disabled>只存此裝置</button><button disabled class="primary" value="public">公開投稿 ↗</button></div></form>`)
+ const form=$('#upload'),input=$('#drop input'),preview=$('#drop img'),status=$('#status')
+ const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini)
+ const marker=L.marker(p,{icon:L.divIcon({className:'dot'}),draggable:true}).addTo(mini)
+ function set(point,zoom=mini.getZoom()){
+  mini.setView(point,zoom);marker.setLatLng(point);$('#location').textContent='選定位置　'+coords(marker.getLatLng())
+ }
+ mini.on('click',e=>set(e.latlng));marker.on('dragend',()=>set(marker.getLatLng()));set(p)
+ $('#find').onclick=async()=>{try{set(await locate($('#place').value.trim(),mini),16)}catch{status.textContent='定位失敗，請點地圖或填入緯度、經度'}}
+ $('#place').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#find').click()}}
+ let img,info,version=0
+ async function read(f){
+ if(!f)return
+ const v=++version
+ const enable=ok=>form.querySelectorAll('button:not(#find)').forEach(b=>b.disabled=!ok)
+ enable(false);status.textContent='正在讀取照片…'
+ try{
+ const meta=await exifr.parse(f).catch(()=>null)
+ const bitmap=await createImageBitmap(f)
+ if(v!==version){bitmap.close();return}
+ const scale=Math.min(1,1920/Math.max(bitmap.width,bitmap.height))
+ const canvas=document.createElement('canvas')
+ canvas.width=bitmap.width*scale;canvas.height=bitmap.height*scale
+ canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close()
+ img=canvas.toDataURL('image/jpeg',.86)
+ preview.src=img;preview.hidden=false;$('#drop span').hidden=true
+ const gps=valid(meta?.latitude,meta?.longitude)
+ if(gps)set([meta.latitude,meta.longitude],16)
+ info=[meta?.Model,meta?.FocalLength&&meta.FocalLength+'mm',meta?.FNumber&&'ƒ/'+meta.FNumber,meta?.ISO&&'ISO '+meta.ISO].filter(Boolean).join(' · ')
+ status.textContent=(gps?'已讀取 GPS，請確認位置。':'無 GPS，請確認或調整地圖位置。')+info
+ enable(true)
+ }catch{status.textContent='無法讀取，請改用 JPG、PNG 或 WebP 照片。'}
+ }
+ input.onchange=()=>read(input.files[0])
+ form.ondrop=e=>{e.preventDefault();read(e.dataTransfer.files[0])}
+ if(file)read(file)
+ form.onsubmit=async e=>{
+ e.preventDefault()
+ const title=form.elements.namedItem('title').value.trim()
+ if(!img||!title)return
+ const {lat,lng}=marker.getLatLng().wrap()
+ const s={id:crypto.randomUUID(),local:true,lat,lng,img,title,note:[form.note.value.trim(),info].filter(Boolean).join(' · '),author:'我',time:Date.now()}
+ try{await save(s)}catch{status.textContent='本機儲存失敗，請檢查瀏覽器空間。';return}
+ filter=0;query.value='';page(false);map.setView(pos(s),14)
+ if(e.submitter?.value==='public')publish(s)
+ else toast('已儲存在此裝置')
+ }
+}
+$('#add').onclick=()=>upload()
+map.on('click',e=>{if(!map._popup?.isOpen())upload(null,e.latlng)})
+document.ondragover=e=>e.preventDefault()
+document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)upload(e.dataTransfer.files[0])}
+function publish(s){
+ const body=`PhotoMap: ${coords(s)}\n${s.note.replace(/@/g,'＠')}\n\n<!-- 請在下方貼上照片，等待圖片上傳完成後送出 -->\n\n`
+ const url=github+'/issues/new?'+new URLSearchParams({title:'[PhotoMap] '+s.title.replace(/@/g,'＠'),body})
+ dialog(`<div class="pad"><h2>公開到 GitHub</h2><p>本機已儲存。送出後，所有人都能看到照片、選定座標、拍攝資訊與 GitHub 帳號。</p>
+ <p>1. 複製處理過的照片，或下載後夾帶檔案。</p><div class="row"><button id="clip">${icon('copy')}複製照片</button><a href="${s.img}" download="photomap.jpg">下載 JPG</a></div>
+ <p>2. 登入 GitHub，在已填好資料的 Issue 末尾貼上或附加照片，等上傳完成再按 Create。回到本站即可檢查同步狀態。</p>
+ <a class="primary" href="${safe(url)}" target="_blank" rel="noopener">前往 GitHub 投稿 ↗</a></div>`)
+ $('#clip').onclick=async()=>{
+ try{
+ const blob=async()=>{const im=new Image();im.src=s.img;await im.decode();const c=document.createElement('canvas');c.width=im.width;c.height=im.height;c.getContext('2d').drawImage(im,0,0);return new Promise(r=>c.toBlob(r))}
+ await navigator.clipboard.write([new ClipboardItem({'image/png':blob()})]);$('#clip').textContent='已複製 ✓'
+ }catch{$('#clip').textContent='請下載 JPG 附加'}
+ }
+}
+function parseIssue(i){
+ if(i.pull_request||!i.title.startsWith('[PhotoMap] ')||!i.body)return []
+ const m=i.body.match(/^PhotoMap: (-?[\d.]+), (-?[\d.]+)/)
+ const pics=i.body.match(/https:\/\/github\.com\/user-attachments\/assets\/[a-f0-9-]{36}\b/gi)?.slice(0,8)
+ if(!m||!valid(+m[1],+m[2])||!pics)return []
+ return [{id:'gh'+i.number,number:i.number,lat:+m[1],lng:+m[2],title:i.title.slice(11,81),author:i.user.login,img:pics[0],pics,note:i.body.split('\n')[1]?.slice(0,350)}]
+}
+let syncing=false,last=0
+async function sync(){
+ if(syncing||Date.now()-last<15000||document.hidden)return
+ syncing=true;last=Date.now()
+ try{
+ const r=await fetch('https://api.github.com/repos/'+repo+'/issues?per_page=100',{signal:AbortSignal.timeout(9500)})
+ if(!r.ok)throw Error()
+ const items=(await r.json()).flatMap(parseIssue)
+ if(JSON.stringify(items)!==JSON.stringify(shared)){
+ shared=items;render()
+ if(!modal.open&&deck.hidden)fit()
+ }
+ $('#summary').title='已同步 GitHub'
+ }catch{toast('GitHub 暫時無法同步，仍可瀏覽本機景點')}
+ finally{syncing=false}
+}
+async function init(){
+ try{mine=await new Promise((resolve,reject)=>{db.then(d=>{const r=d.transaction('spots').objectStore('spots').getAll();r.onsuccess=()=>resolve(r.result.sort((a,b)=>b.time-a.time));r.onerror=reject},reject)})}catch{toast('無法讀取本機儲存空間')}
+ page(false);fit()
+ await sync()
+ const spot=all().find(s=>s.id===new URLSearchParams(location.search).get('spot'))
+ if(spot&&!modal.open)detail(spot)
+ setInterval(sync,120000);window.onfocus=sync
+}
+init()
+
+
