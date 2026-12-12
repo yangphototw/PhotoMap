@@ -3,8 +3,9 @@ import {MarkerClusterGroup} from 'leaflet.markercluster'
 import 'leaflet/dist/leaflet.css'
 import './style.css'
 import samples from './samples.json'
-import {createIcons,Aperture,Map,Layers,Plus,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
-import exifr from 'exifr'
+import {createIcons,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
+import {studio,createEditor} from './editor.js'
+import './polish.css'
 import {connect,endpoint,owned,recent,submit} from './community.js'
 import {cameraData,cameraFields,issueCamera} from './camera.js'
 
@@ -14,7 +15,7 @@ function settings(camera){
 }
 
 const $=s=>document.querySelector(s)
-const icons=()=>createIcons({icons:{Aperture,Map,Layers,Plus,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check}})
+const icons=()=>createIcons({icons:{Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check}})
 const icon=name=>`<i data-lucide="${name}"></i>`
 const safe=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const repo='yangphototw/PhotoMap', github='https://github.com/'+repo
@@ -65,11 +66,12 @@ function choose(s,value){
  render()
 }
 function render(){
+ if(!deck.hidden){if(!busy)swipe();icons();return}
  const items=visible()
  $('#filters').innerHTML=['全部','想去','略過','我的上傳'].map((n,i)=>`<button class="${i===filter?'active':''}">${i===1?icon('heart'):''}${n}</button>`).join('')
  $('#filters').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{filter=i;query.value='';render();fit()})
  $('#summary').innerHTML=`<strong>攝影景點</strong><small>${items.length} 個地點</small>`
- $('#list').innerHTML=items.map(s=>`<article><img src="${s.img}" alt=""><button class="info"><strong>${safe(s.title)}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
+ $('#list').innerHTML=items.map(s=>`<article><img loading="lazy" src="${s.img}" alt=""><button class="info"><strong>${safe(s.title)}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
  pins.clearLayers()
  items.forEach((s,i)=>{
   const row=$('#list').children[i]
@@ -77,7 +79,7 @@ function render(){
   row.lastChild.onclick=e=>{e.stopPropagation();choose(s,choices[s.id]===1?0:1)}
   pins.addLayer(L.marker(pos(s),{spot:s,icon:pin(s),title:s.title}).on('click',()=>detail(s)))
  })
- if(!deck.hidden&&!busy)swipe()
+ $('#mobileList').innerHTML=`${icon('layers')} 景點列表 <span>${items.length}</span>`
  icons()
 }
 function detail(s){
@@ -100,6 +102,7 @@ function detail(s){
  }else $('#copy').onclick=async()=>{const url=location.href.split('#')[0].split('?')[0]+'?spot='+s.id;try{await navigator.clipboard.writeText(url);$('#copy').textContent='已複製'}catch{prompt('景點連結',url)}}
 }
 function page(explore){
+ $('#toast').textContent=''
  if(modal.open)modal.close()
  deck.hidden=!explore;$('main').hidden=explore
  $('#mapTab').classList.toggle('selected',!explore)
@@ -114,20 +117,21 @@ $('#mobileList').onclick=()=>$('main').classList.toggle('show')
 function swipe(){
  const left=all().filter(s=>!choices[s.id]),s=left[0]
  deck.innerHTML=`<div class="progress">還有 ${left.length} 個景點 <button id="saved">♥ 想去 ${all().filter(x=>choices[x.id]===1).length}</button></div>
- ${s?`<div id="card"><img draggable="false" src="${s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
+ ${s?`<div class="stack">${left[1]?`<div class="under"><img src="${left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.img}"><img draggable="false" src="${s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
  <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
  $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
  $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();if(v)choices[id]=v;else delete choices[id];localStorage.setItem('choices',JSON.stringify(choices));render()}
  if(!s){$('#review').onclick=()=>{if(confirm('清除想去與略過紀錄，重新開始？')){choices={};historyStack=[];localStorage.removeItem('choices');render()}};return}
  const card=$('#card')
- function move(x){card.style.transform=`translateX(${x}px) rotate(${x/19}deg)`;const tag=card.lastChild;tag.textContent=x>0?'想去':'略過';tag.style.opacity=Math.min(Math.abs(x)/85,1);tag.style.color=x>0?'#78ffc9':'#ff9e86'}
- function vote(v){if(busy)return;busy=true;card.style.transition='.24s';move(v*innerWidth);setTimeout(()=>{busy=false;choose(s,v)},240)}
+ const under=$('.under')
+ function move(x){if(under)under.style.transform=`scale(${.946+Math.min(1,Math.abs(x)/180)*.054})`;card.style.transform=`translateX(${x}px) rotate(${x/19}deg)`;const tag=card.lastChild;tag.textContent=x>0?'想去':'略過';tag.style.opacity=Math.min(Math.abs(x)/85,1);tag.style.color=x>0?'#78ffc9':'#ff9e86'}
+ function vote(v){if(busy)return;busy=true;if(under)under.style.transition='transform .24s ease-out';card.style.transition='transform .24s cubic-bezier(.32,.02,.72,.42)';move(v*innerWidth);setTimeout(()=>{busy=false;choose(s,v)},240)}
  $('#skip').onclick=()=>vote(-1);$('#yes').onclick=()=>vote(1)
- let start
- card.onpointerdown=e=>{if(busy||!e.isPrimary)return;card.setPointerCapture(e.pointerId);start=e.clientX;card.style.transition='none'}
+ let start,started
+ card.onpointerdown=e=>{if(busy||!e.isPrimary)return;card.setPointerCapture(e.pointerId);start=e.clientX;started=performance.now();card.style.transition='none'}
  card.onpointermove=e=>{if(start!=null&&e.isPrimary)move(e.clientX-start)}
- card.onpointercancel=()=>{start=null;move(0)}
- card.onpointerup=e=>{if(start==null||!e.isPrimary)return;const dx=e.clientX-start;start=null;if(Math.abs(dx)>68)vote(Math.sign(dx));else{card.style.transition='.2s';move(0);if(Math.abs(dx)<6)detail(s)}}
+ card.onpointercancel=()=>{start=null;card.style.transition='transform .24s';move(0)}
+ card.onpointerup=e=>{if(start==null||!e.isPrimary)return;const dx=e.clientX-start;start=null;if(Math.abs(dx)>68||(Math.abs(dx)>32&&Math.abs(dx)/(performance.now()-started)>.55))vote(Math.sign(dx));else{card.style.transition='.2s';move(0);if(Math.abs(dx)<6)detail(s)}}
 }
 document.onkeydown=e=>{if(modal.open||deck.hidden||busy)return;if(e.key==='ArrowLeft')$('#skip').click();if(e.key==='ArrowRight')$('#yes').click()}
 
@@ -167,75 +171,76 @@ async function save(s,remove=false){
  mine=mine.filter(x=>x.id!==s.id)
  if(!remove)mine.unshift(s)
 }
-function upload(file,p=map.getCenter()){
- dialog(`<form class="pad" id="upload"><h2>上傳照片</h2>
- <label id="drop"><input type="file" accept="image/*" hidden><span>${icon('camera')} 選擇照片或拖曳至此</span><img hidden></label>
- <div id="metadata" hidden></div>
+function upload(files,p=map.getCenter()){
+ dialog(`<form id="upload">
+ <div class="upload-title"><h2>新增景點</h2><button type="button" id="nextStep">填寫地點 ${icon('arrow-right')}</button></div>
+ ${studio}
+ <section class="fields">
+ <h3>景點資訊</h3>
  <input name="title" required maxlength="60" placeholder="景點名稱" aria-label="景點名稱">
- <div class="row"><input id="place" placeholder="地名、座標或含座標的地圖網址"><button type="button" id="find">定位</button></div>
+ <div class="row"><input id="place" placeholder="搜尋地名、座標或地圖網址" aria-label="定位方式"><button type="button" id="find">定位</button></div>
  <div id="mini"></div><small id="location"></small>
+ <small id="status" role="status">選擇照片後自動讀取 GPS，也可以在地圖上點選位置。</small>
+ <div id="metadata" hidden></div>
  ${endpoint?'<input name="nickname" maxlength="24" placeholder="公開署名（選填，預設匿名）">':''}
  <input name="note" maxlength="240" placeholder="拍攝心得（選填）">
- <small id="status">可點地圖調整位置，公開前請確認座標。</small>
- <small>${endpoint?'公開後所有人可看到照片、座標、署名和拍攝資訊。每張上限 2 MB，請勿上傳敏感位置。':'公開投稿需登入 GitHub 並附加照片。'}</small>
- <div class="row"><button disabled>只存此裝置</button><button disabled class="primary" value="public">${endpoint?'一鍵公開上傳':'公開投稿 ↗'}</button></div></form>`)
- const form=$('#upload'),input=$('#drop input'),preview=$('#drop img'),status=$('#status')
- const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini);modal.addEventListener('close',()=>mini.remove(),{once:true})
+ <small>${endpoint?'公開後可見照片、座標、署名與拍攝參數。請避開敏感位置。':'公開投稿需登入 GitHub 並附加照片。'}</small>
+ <div class="row submit"><button disabled>只存此裝置</button><button disabled class="primary" value="public">${endpoint?'一鍵公開上傳':'公開投稿 ↗'}</button></div></section></form>`)
+ const form=$('#upload'),status=$('#status'),metadata=$('#metadata')
+ const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini)
  const marker=L.marker(p,{icon:L.divIcon({className:'dot'}),draggable:true}).addTo(mini)
- let manualPoint=p
- function set(point,zoom=mini.getZoom(),manual=true){
-  if(manual)manualPoint=point
+ let manual=false,first=null,ready=false
+ function set(point,zoom=mini.getZoom(),user=true){
+  if(user){manual=true;status.textContent='已手動選定位置'}
   mini.setView(point,zoom);marker.setLatLng(point);$('#location').textContent='選定位置　'+coords(marker.getLatLng())
  }
- mini.on('click',e=>set(e.latlng));marker.on('dragend',()=>set(marker.getLatLng()));set(p)
- $('#find').onclick=async()=>{try{set(await locate($('#place').value.trim(),mini),16)}catch{status.textContent='定位失敗，請點地圖或填入緯度、經度'}}
+ mini.on('click',e=>set(e.latlng));marker.on('dragend',()=>set(marker.getLatLng()));set(p,12,false)
+ $('#find').onclick=async()=>{try{
+  const point=await locate($('#place').value.trim(),mini)
+  if(form.isConnected)set(point,16)
+ }catch{status.textContent='定位失敗，請點地圖或填入緯度、經度'}}
  $('#place').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#find').click()}}
- let img,camera,version=0
- const metadata=$('#metadata')
- async function read(f){
- if(!f)return
- const v=++version
- const enable=ok=>form.querySelectorAll('button:not(#find)').forEach(b=>b.disabled=!ok)
- enable(false);metadata.hidden=true;img=null;preview.hidden=true;form.querySelector('#drop span').hidden=false
- status.textContent='正在讀取照片…'
- try{
- const [meta,location]=await Promise.all([exifr.parse(f).catch(()=>null),exifr.gps(f).catch(()=>null)])
- const bitmap=await createImageBitmap(f)
- if(v!==version||!form.isConnected||!modal.open){bitmap.close();return}
- const scale=Math.min(1,1920/Math.max(bitmap.width,bitmap.height))
- const canvas=document.createElement('canvas')
- canvas.width=bitmap.width*scale;canvas.height=bitmap.height*scale
- canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close()
- img=canvas.toDataURL('image/jpeg',.86)
- preview.src=img;preview.hidden=false;$('#drop span').hidden=true
- const gps=valid(location?.latitude,location?.longitude)
- if(gps)set([location.latitude,location.longitude],16,false)
- else set(manualPoint,12,false)
- camera=cameraData(meta)
- metadata.innerHTML=settings(camera);metadata.hidden=false;icons()
- status.textContent=gps?'已依照片 GPS 定位，可拖曳標記微調。':'照片沒有 GPS，請搜尋地名或點選地圖確認位置。'
- enable(true)
- }catch{status.textContent='無法讀取，請改用 JPG、PNG 或 WebP 照片。'}
- }
- input.onchange=()=>read(input.files[0])
- form.ondrop=e=>{e.preventDefault();read(e.dataTransfer.files[0])}
- if(file)read(file)
+ $('#nextStep').onclick=()=>form.elements.namedItem('title').scrollIntoView({behavior:'smooth',block:'start'})
+ const editor=createEditor(form,(shot,count,loading)=>{
+  ready=!!shot&&!loading
+  form.querySelectorAll('.submit button').forEach(b=>b.disabled=!ready)
+  metadata.hidden=!shot
+  if(!shot){first=null;return}
+  if(first!==shot&&!manual){
+   const gps=shot.gps
+   if(valid(gps?.latitude,gps?.longitude)){
+    set([gps.latitude,gps.longitude],16,false)
+    status.textContent='已依照片 GPS 定位，可拖曳標記微調。'
+   }else{
+    set(p,12,false)
+    status.textContent='照片沒有 GPS，請搜尋地名或點選地圖確認位置。'
+   }
+  }
+  first=shot
+  metadata.innerHTML=(count>1?'<small>組圖以第一張的定位與拍攝資訊為準</small>':'')+settings(first.camera)
+  icons()
+ })
+ modal.addEventListener('close',()=>{mini.remove();editor.dispose()},{once:true})
+ if(files)editor.add(files)
  form.onsubmit=async e=>{
- e.preventDefault()
- const title=form.elements.namedItem('title').value.trim()
- if(!img||!title||sending)return
- const {lat,lng}=marker.getLatLng().wrap()
- const s={id:crypto.randomUUID(),local:true,lat,lng,img,title,note:form.note.value.trim(),camera,author:form.nickname?.value.trim()||'我',time:Date.now()}
- try{await save(s)}catch{status.textContent='本機儲存失敗，請檢查瀏覽器空間。';return}
- filter=0;query.value='';page(false);map.setView(pos(s),14)
- if(e.submitter?.value==='public')publish(s)
- else toast('已儲存在此裝置')
+  e.preventDefault()
+  const title=form.elements.namedItem('title').value.trim()
+  if(!ready||!title||sending)return
+  const img=editor.export()
+  if(!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
+  const {lat,lng}=marker.getLatLng().wrap()
+  const s={id:crypto.randomUUID(),local:true,lat,lng,img,title,note:form.note.value.trim(),camera:first.camera,author:form.nickname?.value.trim()||'我',time:Date.now()}
+  ready=false
+  try{await save(s)}catch{ready=true;status.textContent='本機儲存失敗，請檢查瀏覽器空間。';return}
+  filter=0;query.value='';page(false);map.setView(pos(s),14)
+  if(e.submitter?.value==='public')publish(s)
+  else toast('已儲存在此裝置')
  }
 }
 $('#add').onclick=()=>upload()
 map.on('click',e=>{if(!map._popup?.isOpen())upload(null,e.latlng)})
 document.ondragover=e=>e.preventDefault()
-document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)upload(e.dataTransfer.files[0])}
+document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)upload(Array.from(e.dataTransfer.files))}
 async function publish(s){
  if(!endpoint)return legacy(s)
  if(sending)return
