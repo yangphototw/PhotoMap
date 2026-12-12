@@ -214,3 +214,14 @@ export function createEditor(form,change){
   return null
  }}
 }
+
+export async function albumPhoto(file){
+ const shot=await decode(file)
+ try{
+  for(const quality of [.91,.82,.7,.55]){
+   const img=shot.img.toDataURL('image/jpeg',quality)
+   if(img.startsWith('data:image/jpeg')&&img.length<2796200)return {img,camera:shot.camera}
+  }
+  throw Error('照片超過 2 MB')
+ }finally{shot.img.width=0}
+}

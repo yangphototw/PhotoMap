@@ -21,10 +21,12 @@ if (!$row) {throw "Unknown photo"}
 $row | Select-Object id,title,author | Format-List
 if ((Read-Host "Remove from the public gallery and latest Git revision? Type DELETE") -cne 'DELETE') {return}
 $next=@($list | Where-Object id -ne $Id.ToString())
-$tree=Invoke-PhotoRepository "git/trees" @{base_tree=$head.commit.tree.sha;tree=@(
- @{path="photos/$Id.jpg";type="blob";mode="100644";sha=$null}
- @{path="index.json";type="blob";mode="100644";content=(ConvertTo-Json -InputObject $next -Depth 8 -Compress)}
-)}
+$ids=if ($row.photos) { $row.photos | ForEach-Object { [guid]$_.id } } else { $Id }
+$changes=@(foreach ($photo in $ids) {
+ ${path="photos/$photo.jpg";type="blob";mode="100644";sha=$null}
+})
+$changes+=${path="index.json";type="blob";mode="100644";content=(ConvertTo-Json -InputObject $next -Depth 8 -Compress)}
+$tree=Invoke-PhotoRepository "git/trees" ${base_tree=$head.commit.tree.sha;tree=$changes}
 $commit=Invoke-PhotoRepository "git/commits" @{message="Remove photo $Id";tree=$tree.sha;parents=@($head.sha)}
 Invoke-PhotoRepository "git/refs/heads/main" @{sha=$commit.sha;force=$false} "PATCH" | Select-Object ref
 

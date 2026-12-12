@@ -61,28 +61,46 @@ function encode(bytes){
  for(let i=0;i<bytes.length;i+=16384)s+=String.fromCharCode(...bytes.subarray(i,i+16384))
  return btoa(s)
 }
-export async function store(env,item,photo){
+export async function store(env,item,photos,{hash,editing,version,order,cameras}){
  async function git(path,body,method=body?'POST':'GET'){
   const res=await fetch(origin+path,{method,headers:{Authorization:'Bearer '+env.PHOTOS_TOKEN,
    'User-Agent':'PhotoMap-Worker','Content-Type':'application/json',Accept:'application/vnd.github+json'},
    body:body?JSON.stringify(body):undefined})
-  if(res.status===404&&path.startsWith('/contents/index.json'))return null
   check(res.ok,'照片庫忙碌中，請稍後重試',res.status===422?409:503)
   return res.json()
  }
  const head=await git('/commits/main')
  const index=await git('/contents/index.json?ref='+head.sha)
- const list=index?JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(index.content),c=>c.charCodeAt(0)))):[]
- const existing=list.find(x=>x.id===item.id)
- if(existing)return existing
- check(list.length<250&&list.reduce((a,x)=>a+x.size,0)+photo.size<=300*MB,'照片庫已滿，請聯絡管理員',507)
- const blob=await git('/git/blobs',{encoding:'base64',content:encode(new Uint8Array(await photo.arrayBuffer()))})
- const row={...item,size:photo.size}
- const tree=await git('/git/trees',{base_tree:head.commit.tree.sha,tree:[
-  {path:'photos/'+item.id+'.jpg',mode:'100644',type:'blob',sha:blob.sha},
-  {path:'index.json',mode:'100644',type:'blob',content:JSON.stringify([row,...list])}
- ]})
- const commit=await git('/git/commits',{message:'Add photo '+item.id,tree:tree.sha,parents:[head.sha]})
+ const list=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(index.content),c=>c.charCodeAt(0))))
+ const old=list.find(x=>x.id===item.id)
+ if(editing)check(old,'景點已不存在',404)
+ if(old){
+  check(hash&&old.editHash===hash,'此瀏覽器沒有編輯權限',403)
+  if(!editing)return old
+  check((old.version||0)===version,'已有更新，請重新整理後再編輯',409)
+ }
+ const prior=old?(old.photos||[{id:old.id,camera:old.camera,size:old.size}]):[]
+ const count=prior.length+photos.length
+ check(count>0&&count<=8,'每個景點最多 8 張照片')
+ const indices=order??Array.from({length:count},(_,i)=>i)
+ check(Array.isArray(indices)&&indices.length===count&&new Set(indices).size===count&&indices.every(i=>Number.isInteger(i)&&i>=0&&i<count),'照片順序無效')
+ const added=photos.reduce((sum,p)=>sum+p.size,0)
+ check(list.reduce((a,x)=>a+(x.photos?.length||1),0)+photos.length<=250&&list.reduce((a,x)=>a+x.size,0)+added<=300*MB,'照片庫已滿，請聯絡管理員',507)
+ const treeEntries=[],album=[...prior]
+ for(const [i,photo] of photos.entries()){
+  const fileId=crypto.randomUUID()
+  const blob=await git('/git/blobs',{encoding:'base64',content:encode(new Uint8Array(await photo.arrayBuffer()))})
+  album.push({id:fileId,size:photo.size,camera:cameras?cleanCamera(cameras[i]):item.camera})
+  treeEntries.push({path:'photos/'+fileId+'.jpg',mode:'100644',type:'blob',sha:blob.sha})
+ }
+ const sorted=indices.map(i=>album[i])
+ const row={...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,
+  updated:Date.now(),size:(old?.size||0)+added,camera:sorted[0].camera,photos:sorted}
+ const content=JSON.stringify([row,...list.filter(x=>x.id!==item.id)])
+ check(new TextEncoder().encode(content).length<950000,'景點清單已滿，請聯絡管理員',507)
+ treeEntries.push({path:'index.json',mode:'100644',type:'blob',content})
+ const tree=await git('/git/trees',{base_tree:head.commit.tree.sha,tree:treeEntries})
+ const commit=await git('/git/commits',{message:(old?'Edit spot ':'Add spot ')+item.id,tree:tree.sha,parents:[head.sha]})
  await git('/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
  return row
 }
@@ -114,15 +132,22 @@ export default {
    const ip=req.headers.get('CF-Connecting-IP')||'unknown'
    check((await env.UPLOADS.limit({key:ip})).success,'每分鐘最多 3 次，請稍後再試',429)
    const size=Number(req.headers.get('content-length'))
-   check(size>0&&size<=2*MB+16384,'請選擇小於 2 MB 的照片',413)
+   check(size>0&&size<=16*MB+32768,'照片容量超過限制',413)
    check(req.headers.get('content-type')?.startsWith('multipart/form-data'),'格式錯誤')
    const form=await req.formData()
-   const file=form.get('photo'),meta=form.get('spot')
-   check(file instanceof File&&typeof meta==='string'&&meta.length<=4096,'缺少照片或地點')
-   const item=record(JSON.parse(meta))
-   const photo=jpeg(new Uint8Array(await file.arrayBuffer()))
+   const files=form.getAll('photo'),meta=form.get('spot'),key=form.get('key')
+   check(typeof meta==='string'&&meta.length<=8192,'缺少地點')
+   const input=JSON.parse(meta)
+   const editing=input.edit===true
+   check((editing||files.length)&&files.length<=8&&files.every(f=>f instanceof File),'缺少照片或地點')
+   check(typeof key==='string'&&/^[a-f0-9]{64}$/.test(key),'請重新整理網站取得新版投稿功能',400)
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
+   const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+   const item=record(input)
+   const photos=[]
+   for(const f of files)photos.push(jpeg(new Uint8Array(await f.arrayBuffer())))
    check((await env.TOTAL.limit({key:'all'})).success,'目前投稿人數較多，請稍後再試',429)
-   return reply(await store(env,item,photo),201)
+   return reply(await store(env,item,photos,{hash,editing,version:input.version,order:input.order,cameras:input.cameras}),editing?200:201)
   }catch(e){return reply({error:e.status?e.message:'無法完成投稿，請檢查照片或稍後重試'},e.status||500)}
  }
 }

@@ -7,7 +7,8 @@ import {createIcons,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,H
 import {studio,createEditor} from './editor.js'
 import './polish.css'
 import {adjust,positionIcon,precise,headingText} from './position.js'
-import {connect,endpoint,owned,recent,submit} from './community.js'
+import {editAlbum,claim} from './album.js'
+import {connect,endpoint,owned,recent,submit,editable} from './community.js'
 import {cameraData,cameraFields,issueCamera} from './camera.js'
 
 function settings(camera){
@@ -83,12 +84,27 @@ function render(){
  $('#mobileList').innerHTML=`${icon('layers')} 景點列表 <span>${items.length}</span>`
  icons()
 }
-function detail(s){
+async function commitAlbum(s,shots,changes){
+ let row
+ if(s.local){
+  const pics=shots.map(x=>x.img),cameras=shots.map(x=>x.camera)
+  row={...s,img:pics[0],camera:cameras[0],pics,cameras}
+  await save(row)
+ }else{
+  row=await submit(s,changes)
+  pending.set(row.id,{row,until:Date.now()+60000})
+  community=[row,...community.filter(p=>p.id!==row.id)]
+ }
+ render()
+ return row
+}
+function detail(s,selected=0){
  $('main').classList.remove('show')
  if(deck.hidden)map.panTo(pos(s))
  const pics=s.pics||[s.img]
  dialog(`<div class="hero"><img src="${s.img}" alt="${safe(s.title)}">${pics.length>1?'<button id="prev">‹</button><button id="next">›</button>':''}</div>
  <div class="pad"><small>${s.local?'僅此裝置':'社群投稿'} ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${precise(s)}</p>
+ ${editable(s)?`<div class="manage"><button id="editSpot">編輯景點</button>${pics.length<8?'<button id="appendPhotos">＋ 新增照片</button>':''}</div>`:s.community&&!s.editHash?'<button id="claim">舊投稿編輯授權</button>':''}
  <button id="viewPoint">${icon('map-pin')}${s.local?'微調拍攝位置':'查看拍攝位置'}${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
  <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  ${s.local?`<button id="delete">${icon('trash-2')}刪除</button>`:`<button id="copy">${icon('copy')}分享</button>`}</div>
@@ -101,10 +117,30 @@ function detail(s){
    detail(updated)
   }catch{$('#viewPoint').textContent='儲存失敗，點此重新調整'}
  }:null)
- let i=0
- const step=d=>{$('.hero img').src=pics[i=(i+d+pics.length)%pics.length];$('#details').hidden=i!==0}
- if(pics.length>1){$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1)}
- $('.hero img').onclick=()=>$('.hero').classList.toggle('full')
+ if($('#editSpot'))$('#editSpot').onclick=()=>editAlbum(s,dialog,detail,commitAlbum,false)
+ if($('#appendPhotos'))$('#appendPhotos').onclick=()=>editAlbum(s,dialog,detail,commitAlbum,true)
+ if($('#claim'))$('#claim').onclick=()=>claim(s,dialog)
+ let i=selected
+ const step=d=>{
+  i=(i+d+pics.length)%pics.length
+  $('.hero img').src=pics[i]
+  const camera=s.cameras?.[i]??(i===0?s.camera:null)
+  $('#details').innerHTML=camera?settings(camera):''
+  if(camera)icons()
+  $('.counter').textContent=`${i+1} / ${pics.length}`
+ }
+ if(pics.length>1){
+  $('.hero').insertAdjacentHTML('beforeend','<span class="counter"></span>')
+  $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1)
+  let x
+  const img=$('.hero img')
+  img.onpointerdown=e=>{swiped=false;x=e.clientX;img.setPointerCapture(e.pointerId)}
+  img.onpointerup=e=>{if(Math.abs(e.clientX-x)>45){step(e.clientX<x?1:-1);swiped=true}}
+  img.ondragstart=()=>false
+  step(0)
+ }
+ let swiped=false
+ $('.hero img').onclick=()=>{if(!swiped)$('.hero').classList.toggle('full');swiped=false}
  $('#want').onclick=()=>{choose(s,choices[s.id]===1?0:1);modal.close()}
  if(s.local){
  $('#delete').onclick=async()=>{if(confirm('刪除此裝置上的景點？')){await save(s,true);modal.close();render()}}
@@ -199,7 +235,7 @@ function upload(files,p=map.getCenter()){
  <div id="metadata" hidden></div>
  ${endpoint?'<input name="nickname" maxlength="24" placeholder="公開署名（選填，預設匿名）">':''}
  <input name="note" maxlength="240" placeholder="拍攝心得（選填）">
- <small>${endpoint?'公開後可見照片、座標、方向、署名與拍攝參數。請避開敏感位置。':'公開投稿需登入 GitHub 並附加照片。'}</small>
+ <small>${endpoint?'公開後可見照片、座標、方向、署名與拍攝參數。僅此瀏覽器可編輯，請保留網站資料。':'公開投稿需登入 GitHub 並附加照片。'}</small>
  <div class="row submit"><button disabled>只存此裝置</button><button disabled class="primary" value="public">${endpoint?'一鍵公開上傳':'公開投稿 ↗'}</button></div></section></form>`)
  const form=$('#upload'),status=$('#status'),metadata=$('#metadata')
  const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini)
@@ -270,7 +306,10 @@ map.on('click',e=>{if(!map._popup?.isOpen())upload(null,e.latlng)})
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)upload(Array.from(e.dataTransfer.files))}
 async function publish(s){
- if(!endpoint)return legacy(s)
+ if(!endpoint){
+  if(s.pics?.length>1){alert('請等待上傳服務恢復後再公開相簿。');return}
+  return legacy(s)
+ }
  if(sending)return
  sending=true
  dialog('<div class="pad"><h2>上傳中…</h2><p>照片已儲存在本機，請稍候。</p></div>')
@@ -332,8 +371,12 @@ async function refreshCommunity(){
  try{
   const rows=await recent()
   for(const [key,p] of pending){
-   if(rows.some(row=>row.id===key)||p.until<Date.now())pending.delete(key)
-   else rows.unshift(p.row)
+   if(rows.some(row=>row.id===key&&row.version>=p.row.version)||p.until<Date.now())pending.delete(key)
+   else{
+    const index=rows.findIndex(row=>row.id===key)
+    if(index!==-1)rows.splice(index,1)
+    rows.unshift(p.row)
+   }
   }
   if(JSON.stringify(rows)!==JSON.stringify(community)){
    community=rows

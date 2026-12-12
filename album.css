@@ -1,0 +1,23 @@
+.manage,.albumActions{display:flex;gap:8px;margin-bottom:14px}
+.manage button,.albumActions button,#addPictures,#changeLocation{background:#f2f2f6;color:#176ac1;font-size:14px}
+.manage button{flex:1}
+.albumActions{margin:0;gap:4px}
+.albumActions button{padding:8px;flex:1;font-size:13px}
+#album{display:grid;gap:12px}
+#album h2{margin-bottom:2px}
+#album label{display:grid;gap:5px;font-weight:600;font-size:14px}
+#album input,#album textarea{line-height:1.45;font-family:inherit;font-size:16px;font-weight:400}
+#album textarea{resize:vertical;border-radius:12px;padding:12px;background:#f3f3f5;border:0;color:inherit}
+#album output{color:#ad4519}
+#album output:empty{display:none}
+.albumGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.albumGrid button{padding:0;overflow:hidden;aspect-ratio:1;position:relative}
+.albumGrid img{width:100%;height:100%;object-fit:cover}
+.albumGrid small,.hero .counter{position:absolute;color:white;background:#111a;border-radius:10px;font-size:12px;padding:2px 8px;bottom:6px;left:6px}
+.albumGrid button[aria-pressed=true]{outline:2px solid #1377dc;outline-offset:2px}
+.hero .counter{bottom:12px;left:50%;transform:translateX(-50%);pointer-events:none}
+.hero #prev,.hero #next{width:36px;height:36px;border-radius:50%;font-size:24px;background:#fffe}
+.hero #prev{left:10px}.hero #next{right:10px}
+.claim{display:block;word-break:break-all;padding:14px;border-radius:12px;background:#f5f5f7}
+.hero img{touch-action:pan-y pinch-zoom}
+@media(max-width:400px){.albumActions button{font-size:12px;padding:9px 4px}}

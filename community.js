@@ -11,27 +11,62 @@ export async function connect(){
   if((await status.json()).ready)endpoint=url
  }catch{}
 }
+const photoUrl=fileId=>{
+ if(!id.test(fileId))throw Error('照片編號錯誤')
+ return `https://raw.githubusercontent.com/${repo}/main/photos/${fileId}.jpg`
+}
 function spot(row){
  if(!id.test(row.id))throw Error('投稿編號錯誤')
- return {...row,community:true,img:`https://raw.githubusercontent.com/${repo}/main/photos/${row.id}.jpg`}
+ const pics=row.photos?.map(p=>photoUrl(p.id))||[photoUrl(row.id)]
+ return {...row,community:true,img:pics[0],pics,cameras:row.photos?.map(p=>p.camera)||[row.camera]}
 }
+function keyFor(spotId,create=false){
+ const name='edit:'+spotId
+ let key=localStorage.getItem(name)
+ if(!key&&create){
+  key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
+  localStorage.setItem(name,key)
+ }
+ return key
+}
+export async function deviceHash(spotId){
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(keyFor(spotId,true)))
+ return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+}
+export const editable=s=>s.local||(s.community&&s.verified&&!!keyFor(s.id))
 export async function recent(){
  const r=await fetch(endpoint+'/spots',{signal:AbortSignal.timeout(9000)})
  if(!r.ok)throw Error()
- return (await r.json()).map(spot)
+ const rows=(await r.json()).map(spot)
+ await Promise.all(rows.map(async row=>{
+  row.verified=!!(row.editHash&&keyFor(row.id)&&row.editHash===await deviceHash(row.id))
+  if(row.verified)owned.add(row.id)
+ }))
+ return rows
 }
-export async function submit(s){
- const {img,title,note,camera,lat,lng,heading,id,author}=s
+export async function submit(s,changes){
+ const {title,note,camera,lat,lng,heading,id,author}=s
+ const editing=!!changes
+ const files=editing?changes.files:(s.pics||[s.img])
+ const cameras=editing?changes.cameras:(s.cameras||[camera])
  const form=new FormData()
- const photo=await (await fetch(img)).blob()
- if(photo.size>2097152)throw Error('照片超過 2 MB，請縮小後再試')
- form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,author:author==='我'?'':author}))
- form.append('photo',photo,'upload.jpg')
- const response=await fetch(endpoint+'/upload',{method:'POST',body:form,signal:AbortSignal.timeout(45000)})
+ const key=keyFor(id,!editing)
+ if(!key)throw Error('此裝置沒有編輯權限')
+ form.append('key',key)
+ form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,author:author==='我'?'':author,
+  edit:editing,version:s.version||0,cameras,order:changes?.order}))
+ for(const img of files){
+  const photo=await (await fetch(img)).blob()
+  if(photo.size>2097152)throw Error('照片超過 2 MB，請縮小後再試')
+  form.append('photo',photo,'upload.jpg')
+ }
+ const response=await fetch(endpoint+'/upload',{method:'POST',body:form,signal:AbortSignal.timeout(90000)})
  const data=await response.json()
  if(!response.ok)throw Error(data.error||'上傳失敗，請稍後重試')
  const published=spot(data)
+ published.verified=published.editHash===await deviceHash(id)
  owned.add(id)
  try{localStorage.setItem('published',JSON.stringify([...owned]))}catch{}
- return {...published,img}
+ const pics=editing?changes.order.map(i=>[...s.pics,...files][i]):files
+ return {...published,img:pics[0],pics}
 }
