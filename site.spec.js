@@ -3,8 +3,8 @@ test.beforeEach(async({page})=>{await page.route('**/uploads.json',r=>r.fulfill(
 for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
  page.on('pageerror',e=>console.error(e.message))
  await page.setViewportSize({width,height:820})
- await page.route('https://api.github.com/**',r=>r.fulfill({json:[{title:'[PhotoMap] 測試點',number:1,user:{login:'test'},body:'PhotoMap: 25.1, 121.65\n測試\n![pic](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)'}]}))
- await page.route('https://github.com/user-attachments/**',r=>r.fulfill({path:'public/photo-1788686332361-a950c53f295a.jpg'}))
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:['測試點','測試乙','測試丙'].map((name,i)=>({title:'[PhotoMap] '+name,number:i+1,user:{login:'test'},body:'PhotoMap: '+(25.05+i*.075)+', '+(121.45+i*.19)+'\n測試\n![pic](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)'}))}))
+ await page.route('https://github.com/user-attachments/**',r=>r.fulfill({body:fixtures[0].buffer,contentType:'image/jpeg'}))
  await page.addInitScript(()=>{
   window.labels=[]
   const draw=CanvasRenderingContext2D.prototype.fillText
@@ -14,7 +14,7 @@ for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
   }
  })
  await page.goto('/')
- await expect(page.locator('article')).toHaveCount(7,{timeout:3500})
+ await expect(page.locator('article')).toHaveCount(3,{timeout:3500})
  await page.waitForSelector('.leaflet-tile-loaded',{timeout:9500}); await page.waitForTimeout(1100)
  await expect.poll(()=>page.evaluate(()=>window.labels.some(t=>/基隆市|新北市|宜蘭市/.test(t)))).toBeTruthy()
  await page.evaluate(()=>window.labels=[])
@@ -40,22 +40,22 @@ for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
  await page.mouse.move(width/2,300);await page.mouse.down();await page.mouse.move(width/2+120,320,{steps:6});await page.mouse.up()
  await expect(page.locator('#saved')).toContainText('1')
  await page.click('#skip')
- await expect(page.locator('h1')).toHaveText('九份老街')
+ await expect(page.locator('h1')).toHaveText('測試丙')
  await page.click('#undo')
- await expect(page.locator('h1')).toHaveText('台北 101')
+ await expect(page.locator('h1')).toHaveText('測試乙')
  await page.click('#saved')
  await expect(page.locator('article')).toHaveCount(1)
  await page.click('.info')
  await page.click('.close')
  await page.click('#add')
- await expect(page.locator('#mini')).toHaveAttribute('data-theme','classic'); await page.setInputFiles('input[type=file]','public/photo-1788686332361-a950c53f295a.jpg')
+ await expect(page.locator('#mini')).toHaveAttribute('data-theme','classic'); await page.setInputFiles('input[type=file]',fixtures[0])
  await page.fill('[name=title]','我的照片')
  await page.fill('#place','24.1,121.3');await page.click('#find')
  await expect(page.locator('#location')).toContainText('24.10000')
  await page.click('[value=public]')
  await expect(page.locator('dialog a.primary')).toHaveAttribute('href',/issues\/new/)
  await page.reload();await expect(page.locator('.themes [value=classic]')).toHaveAttribute('aria-pressed','true')
- await expect(page.locator('article')).toHaveCount(8)
+ await expect(page.locator('article')).toHaveCount(4)
  await page.click('#swipeTab')
  await expect(page.locator('h1')).toHaveText('我的照片')
  await expect(page.locator('#saved')).toContainText('1')
@@ -67,10 +67,25 @@ test.afterAll(async()=>{await server?.close()})
 
 
 
-import {readFileSync} from 'node:fs'
+let fixtures
+test.beforeAll(async({browser})=>{
+ const page=await browser.newPage()
+ const data=await page.evaluate(()=>Array.from({length:6},(_,i)=>{
+  const canvas=document.createElement('canvas')
+  canvas.width=480;canvas.height=320
+  const ctx=canvas.getContext('2d')
+  ctx.fillStyle='hsl('+i*60+',50%,55%)'
+  ctx.fillRect(0,0,480,320)
+  ctx.fillStyle='white'
+  ctx.fillRect(40,40,60,80)
+  return canvas.toDataURL('image/jpeg').split(',')[1]
+ }))
+ fixtures=data.map((s,i)=>({name:i+'.jpg',mimeType:'image/jpeg',buffer:Buffer.from(s,'base64')}))
+ await page.close()
+})
 // Synthetic little-endian TIFF APP1 with two IFD pointers and rational GPS components.
 function taggedJpeg(){
- const jpg=readFileSync('public/photo-1788686332361-a950c53f295a.jpg')
+ const jpg=fixtures[0].buffer
  const t=Buffer.alloc(218)
  t.write('II'); t.writeUInt16LE(42,2); t.writeUInt32LE(8,4)
  function directory(offset,rows){
@@ -110,7 +125,7 @@ test('GPS, exposure data and public submission round trip',async({page})=>{
  expect(params.get('body')).toContain('PhotoMap: 25.100000, 121.650000')
  issues=[{title:params.get('title'),body:params.get('body')+'![pic](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)',number:12,user:{login:'test'}}]
  await page.reload()
- await expect(page.locator('article')).toHaveCount(8)
+ await expect(page.locator('article')).toHaveCount(2)
  await page.click('#swipeTab')
  await expect(page.locator('.card-settings')).toContainText('f/2.8 · 1/250 s · ISO 400 · 35 mm')
  for(const origin of ['僅此裝置','社群投稿']){
@@ -177,7 +192,7 @@ test('anonymous submission with simulated GitHub and rate limit',async({page})=>
  expect(()=>record({...items[0],heading:360})).toThrow()
  expect(items[0].author).toBe('旅行者')
  await page.reload()
- await expect(page.locator('article')).toHaveCount(7)
+ await expect(page.locator('article')).toHaveCount(1)
  await expect(page.locator('article').first()).toContainText('新景點')
  expect(()=>jpeg(new Uint8Array(12))).toThrow()
  expect(()=>jpeg(new Uint8Array(2097153))).toThrow()
@@ -189,10 +204,10 @@ for(const width of [1360,390])test('studio '+width,async({page})=>{
  await page.setViewportSize({width,height:880})
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
  await page.goto('/')
- await page.waitForSelector('article',{state:'attached'})
+ await expect(page.locator('article')).toHaveCount(0)
  await page.click('#add')
- const photos=['1788686332361-a950c53f295a','1795455081032-d24c0e57fe36','1556841222-6772b599e7d2'].map(i=>'public/photo-'+i+'.jpg')
- await page.setInputFiles('#files',photos)
+ const photos=fixtures
+ await page.setInputFiles('#files',photos.slice(0,3))
  await expect(page.locator('.strip img')).toHaveCount(3)
  await page.click('[data-mode="1"]')
  await page.click('[data-index="1"]')
@@ -239,7 +254,7 @@ test('six-photo landscape with touch gestures',async({browser})=>{
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
  await page.goto('http://127.0.0.1:4196/')
  await page.tap('#add')
- const photos=['1788686332361-a950c53f295a','1795455081032-d24c0e57fe36','1556841222-6772b599e7d2','1751016306548-48705d80ac5f','1738129468577-25c03efe4ddd','1614227313466-748441b4b8a3'].map(i=>'public/photo-'+i+'.jpg')
+ const photos=fixtures
  await page.setInputFiles('#files',photos)
  await expect(page.locator('.strip img')).toHaveCount(6)
  await page.tap('[data-format="4"]')
@@ -314,5 +329,17 @@ test('refine position, aim, cancel and save',async({page})=>{
  await page.click('[data-nudge="180"]')
  await page.click('#acceptPos')
  await expect(page.locator('dialog#modal')).toContainText('25.033936')
+})
+
+
+test('no default pins or swipe cards',async({page})=>{
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
+ await page.goto('/')
+ await expect(page.locator('#summary')).toContainText('0 個地點')
+ await expect(page.locator('.pin,article')).toHaveCount(0)
+ await page.click('#swipeTab')
+ await expect(page.locator('#card')).toHaveCount(0)
+ await page.click('#firstPhoto')
+ await expect(page.locator('#pick')).toBeVisible()
 })
 

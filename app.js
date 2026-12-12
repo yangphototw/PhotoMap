@@ -2,7 +2,7 @@ import L from 'leaflet'
 import {MarkerClusterGroup} from 'leaflet.markercluster'
 import 'leaflet/dist/leaflet.css'
 import './style.css'
-import samples from './samples.json'
+
 import {createIcons,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
 import {studio,createEditor} from './editor.js'
 import './polish.css'
@@ -36,7 +36,7 @@ modal.onclick=e=>{if(e.target===modal) {
 }}
 let shared=[],mine=[],filter=0,choices=JSON.parse(localStorage.getItem('choices')||'{}'),historyStack=[],busy=false
 let community=[],pending=new globalThis.Map(),sending=false
-const all=()=>[...mine,...community,...shared,...samples]
+const all=()=>[...mine,...community,...shared]
 const pos=s=>[s.lat,s.lng]
 const coords=s=>pos(s).map(x=>x.toFixed(5)).join(', ')
 const map=L.map('map',{zoomControl:false,zoomSnap:.25}).setView([25.1,121.65],10)
@@ -88,11 +88,11 @@ function detail(s){
  if(deck.hidden)map.panTo(pos(s))
  const pics=s.pics||[s.img]
  dialog(`<div class="hero"><img src="${s.img}" alt="${safe(s.title)}">${pics.length>1?'<button id="prev">‹</button><button id="next">›</button>':''}</div>
- <div class="pad"><small>${s.link?'示範景點':s.local?'僅此裝置':'社群投稿'} ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${precise(s)}</p>
+ <div class="pad"><small>${s.local?'僅此裝置':'社群投稿'} ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${precise(s)}</p>
  <button id="viewPoint">${icon('map-pin')}${s.local?'微調拍攝位置':'查看拍攝位置'}${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
  <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  ${s.local?`<button id="delete">${icon('trash-2')}刪除</button>`:`<button id="copy">${icon('copy')}分享</button>`}</div>
- <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:s.local?'<button id="publish">公開投稿到 GitHub ↗</button>':`<a target="_blank" rel="noopener" href="${s.link||github+'/issues/'+s.number}">${s.link?'Unsplash 照片來源':'留言與查看投稿'} ↗</a>`}</p></div>`)
+ <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:s.local?'<button id="publish">公開投稿到 GitHub ↗</button>':`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
  $('#viewPoint').onclick=()=>adjust(pos(s),s.heading,s.local?async(point,angle)=>{
   const updated={...s,lat:point.lat,lng:point.lng,heading:angle}
   try{
@@ -125,6 +125,11 @@ $('#mapTab').onclick=()=>{page(false);fit()}
 $('#swipeTab').onclick=()=>page(true)
 $('#mobileList').onclick=()=>$('main').classList.toggle('show')
 function swipe(){
+ if(!all().length){
+  deck.innerHTML='<div class="done"><h2>還沒有景點</h2><button class="primary" id="firstPhoto">上傳第一張照片</button></div>'
+  $('#firstPhoto').onclick=()=>upload()
+  return
+ }
  const left=all().filter(s=>!choices[s.id]),s=left[0]
  deck.innerHTML=`<div class="progress">還有 ${left.length} 個景點 <button id="saved">♥ 想去 ${all().filter(x=>choices[x.id]===1).length}</button></div>
  ${s?`<div class="stack">${left[1]?`<div class="under"><img src="${left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.img}"><img draggable="false" src="${s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
