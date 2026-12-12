@@ -23,21 +23,21 @@ function style(simple){
  function line(dataLayer,color,width,minzoom,filter){
   paintRules.push({dataLayer,minzoom,filter,symbolizer:new LineSymbolizer({color,width})})
  }
- const water=simple?'#d7e4e9':'#aad3df'
- const tree=simple?'#e4ece5':'#add19e'
+ const water=simple?'#cecece':'#aad3df'
+ const tree=simple?'#e3e3e3':'#add19e'
  if(!simple){
   fill('landuse','#e7e6e4',['residential','suburb','neighbourhood'])
   fill('landuse','#e9dce5',['industrial','commercial'])
   fill('landcover','#e4e7c8',['farmland','agriculture'])
   fill('landcover','#f4eaca',['sand'])
  }
- fill('landcover',simple?'#eaf0e9':'#ccebc2',['grass','meadow','bush'])
+ fill('landcover',simple?'#ededed':'#ccebc2',['grass','meadow','bush'])
  fill('landcover',tree,['wood','forest'])
  fill('landuse',tree,['forest','park','recreation_ground','village_green','grass'])
  fill('water',water)
  line('waterway',water,z=>z<12?1:2,9)
- fill('building',simple?'#e8e7e4':'#d9d0c9',null,15)
- line('boundary',simple?'#c4c9ce':'#ae9cb4',1,2,(z,f)=>f.props.admin_level<= (z<7?2:z<11?4:6))
+ fill('building',simple?'#dfdfdf':'#d9d0c9',null,15)
+ line('boundary',simple?'#ababab':'#ae9cb4',1,2,(z,f)=>f.props.admin_level<= (z<7?2:z<11?4:6))
  const roads=[
   [['path','track','service'],simple?17:15,'#fff',.55],
   [['minor','unclassified','residential'],simple?14:12,'#fff',.75],
@@ -48,11 +48,12 @@ function style(simple){
  ]
  for(const [classes,min,color,size] of roads){
   const width=z=>Math.max(.65,size*2**((z-11)/3))
-  if(!simple||size>1)line('transportation',simple?'#d2d6d6':'#c1b6aa',z=>width(z)+1,min,match(classes))
+  if(!simple||size>1)line('transportation',simple?'#bcbcbc':'#c1b6aa',z=>width(z)+1,min,match(classes))
   line('transportation',simple?'#ffffff':color,width,min,match(classes))
  }
  if(!simple)line('transportation','#958f90',1.3,12,match(['rail','transit']))
  function label(dataLayer,minzoom,size,color,classes,along=false){
+  if(simple)color=size>=15?'#111111':size>=14?'#353535':'#555555'
   const Label=along?LineLabelSymbolizer:CenteredTextSymbolizer
   const font=(size>=15?'bold ':'')+size+'px "Microsoft JhengHei","PingFang TC",sans-serif'
   labelRules.push({dataLayer,minzoom,filter:classes&&match(classes),symbolizer:new Label({font,labelProps,fill:color,stroke:'#fff',width:2})})
@@ -69,10 +70,10 @@ function style(simple){
   label('mountain_peak',12,12,'#54724f')
   label('poi',15,12,'#876549')
  }
- return {backgroundColor:simple?'#f7f7f5':'#f2efe9',paintRules,labelRules}
+ return {backgroundColor:simple?'#f6f6f6':'#f2efe9',paintRules,labelRules}
 }
 const osm='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-let theme=localStorage.getItem('mapTheme')==='simple'?'simple':'classic'
+let theme=localStorage.getItem('mapTheme')==='classic'?'classic':'simple'
 const source=fetch('https://tiles.openfreemap.org/planet',{signal:AbortSignal.timeout(9000)})
  .then(async r=>{
   const url=(await r.json()).tiles[0]
@@ -107,7 +108,7 @@ export function base(map,controls=false){
    function update(){
     for(const b of group.children)b.setAttribute('aria-pressed',String(b.value===theme))
    }
-   for(const [key,name] of [['classic','經典'],['simple','簡約']]){
+   for(const [key,name] of [['simple','簡約'],['classic','經典']]){
     const b=L.DomUtil.create('button','',group)
     b.textContent=name
     b.value=key
