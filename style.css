@@ -16,3 +16,20 @@ dialog{border:0;border-radius:22px;padding:0;width:min(450px,94vw);max-height:93
 [data-theme=simple] .themes button[aria-pressed=true]{background:#202020;color:white}
 [data-theme=simple] .leaflet-control-attribution a{color:#444}
 [data-theme=simple] .dot{box-shadow:0 0 0 8px #0002}
+
+.settings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:6px 0 0;background:#f4f4f4;padding:11px 0;border-radius:12px;text-align:center}
+.settings div+div{border-left:1px solid #ddd}
+.settings dt{font-size:12px;color:#626262}
+.settings dd{margin:3px 0 0;font-size:clamp(12px,3.4vw,15px);font-weight:bold;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.card-settings{display:block;font-size:14px;margin:6px 0 12px;color:white}
+#metadata small,#details small{overflow-wrap:anywhere}
+
+
+@media(max-width:520px){
+ #upload{gap:9px;padding:16px}
+ #upload h2{margin:0 0 6px}
+ #upload #drop img{height:clamp(80px,13dvh,115px)}
+ #upload #mini{height:clamp(140px,21dvh,215px)}
+ #upload input{padding:10px 12px}
+ #upload .settings{margin:0;padding:8px 0}
+}

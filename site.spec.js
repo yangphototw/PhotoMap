@@ -65,3 +65,60 @@ test.beforeAll(async()=>{server=await preview({build:{outDir:'docs'},preview:{po
 test.afterAll(async()=>{await server?.close()})
 
 
+
+import {readFileSync} from 'node:fs'
+// Synthetic little-endian TIFF APP1 with two IFD pointers and rational GPS components.
+function taggedJpeg(){
+ const jpg=readFileSync('public/photo-1788686332361-a950c53f295a.jpg')
+ const t=Buffer.alloc(218)
+ t.write('II'); t.writeUInt16LE(42,2); t.writeUInt32LE(8,4)
+ function directory(offset,rows){
+  t.writeUInt16LE(rows.length,offset)
+  rows.forEach(([tag,type,n,value],i)=>{
+   const at=offset+2+i*12
+   t.writeUInt16LE(tag,at); t.writeUInt16LE(type,at+2)
+   t.writeUInt32LE(n,at+4); t.writeUInt32LE(value,at+8)
+  })
+ }
+ directory(8,[[0x8769,4,1,38],[0x8825,4,1,92]])
+ directory(38,[[0x829a,5,1,146],[0x829d,5,1,154],[0x8827,3,1,400],[0x920a,5,1,162]])
+ directory(92,[[1,2,2,78],[2,5,3,170],[3,2,2,69],[4,5,3,194]])
+ const data=t
+ ;[1,250,28,10,35,1,25,1,6,1,0,1,121,1,39,1,0,1].forEach((n,i)=>data.writeUInt32LE(n,146+i*4))
+ const header=Buffer.from('\xff\xe1\x00\x00Exif\x00\x00','latin1')
+ header.writeUInt16BE(data.length+8,2)
+ return Buffer.concat([jpg.subarray(0,2),header,data,jpg.subarray(2)])
+}
+test('GPS, exposure data and public submission round trip',async({page})=>{
+ let issues=[]
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:issues}))
+ await page.route('https://github.com/user-attachments/**',r=>r.fulfill({body:taggedJpeg(),contentType:'image/jpeg'}))
+ await page.setViewportSize({width:390,height:840})
+ await page.goto('/')
+ await page.click('#add')
+ await page.setInputFiles('input[type=file]',{name:'test.jpg',mimeType:'image/jpeg',buffer:taggedJpeg()})
+ const fields=['f/2.8','1/250 s','400','35 mm']
+ await expect(page.locator('#metadata dd')).toHaveText(fields)
+ await expect(page.locator('#location')).toContainText('25.10000, 121.65000')
+ await page.fill('[name=title]','測試照片')
+ await page.waitForSelector('#mini .leaflet-tile-loaded')
+ await page.waitForTimeout(750)
+ await page.screenshot({path:'test-results/exif.png'})
+ await page.click('[value=public]')
+ const params=new URL(await page.locator('dialog a.primary').getAttribute('href')).searchParams
+ expect(params.get('body')).toContain('PhotoMap: 25.10000, 121.65000')
+ issues=[{title:params.get('title'),body:params.get('body')+'![pic](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)',number:12,user:{login:'test'}}]
+ await page.reload()
+ await expect(page.locator('article')).toHaveCount(8)
+ await page.click('#swipeTab')
+ await expect(page.locator('.card-settings')).toContainText('f/2.8 · 1/250 s · ISO 400 · 35 mm')
+ for(const origin of ['僅此裝置','社群投稿']){
+  await page.click('#card')
+  await expect(page.locator('dialog')).toContainText(origin)
+  await expect(page.locator('#details dd')).toHaveText(fields)
+  await page.click('.close')
+  await page.click('#skip')
+  await page.waitForTimeout(350)
+ }
+})
+

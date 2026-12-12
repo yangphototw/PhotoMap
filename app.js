@@ -5,6 +5,12 @@ import './style.css'
 import samples from './samples.json'
 import {createIcons,Aperture,Map,Layers,Plus,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
 import exifr from 'exifr'
+import {cameraData,cameraFields,issueCamera} from './camera.js'
+
+function settings(camera){
+ const fields=cameraFields(camera).map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')
+ return `${camera?.model?`<small>${icon('camera')} ${safe(camera.model)}</small>`:''}<dl class="settings" aria-label="拍攝參數">${fields}</dl>`
+}
 
 const $=s=>document.querySelector(s)
 const icons=()=>createIcons({icons:{Aperture,Map,Layers,Plus,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check}})
@@ -78,11 +84,11 @@ function detail(s){
  const pics=s.pics||[s.img]
  dialog(`<div class="hero"><img src="${s.img}" alt="${safe(s.title)}">${pics.length>1?'<button id="prev">‹</button><button id="next">›</button>':''}</div>
  <div class="pad"><small>${s.link?'示範景點':s.local?'僅此裝置':'社群投稿'} ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${coords(s)}</p>
- <p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
+ <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  ${s.local?`<button id="delete">${icon('trash-2')}刪除</button>`:`<button id="copy">${icon('copy')}分享</button>`}</div>
  <p>${s.local?'<button id="publish">公開投稿到 GitHub ↗</button>':`<a target="_blank" rel="noopener" href="${s.link||github+'/issues/'+s.number}">${s.link?'Unsplash 照片來源':'留言與查看投稿'} ↗</a>`}</p></div>`)
  let i=0
- const step=d=>{$('.hero img').src=pics[i=(i+d+pics.length)%pics.length]}
+ const step=d=>{$('.hero img').src=pics[i=(i+d+pics.length)%pics.length];$('#details').hidden=i!==0}
  if(pics.length>1){$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1)}
  $('.hero img').onclick=()=>$('.hero').classList.toggle('full')
  $('#want').onclick=()=>{choose(s,choices[s.id]===1?0:1);modal.close()}
@@ -106,7 +112,7 @@ $('#mobileList').onclick=()=>$('main').classList.toggle('show')
 function swipe(){
  const left=all().filter(s=>!choices[s.id]),s=left[0]
  deck.innerHTML=`<div class="progress">還有 ${left.length} 個景點 <button id="saved">♥ 想去 ${all().filter(x=>choices[x.id]===1).length}</button></div>
- ${s?`<div id="card"><img draggable="false" src="${s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${icon('camera')} ${safe(s.author)}</div><b></b></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
+ ${s?`<div id="card"><img draggable="false" src="${s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
  <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
  $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
  $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();if(v)choices[id]=v;else delete choices[id];localStorage.setItem('choices',JSON.stringify(choices));render()}
@@ -162,6 +168,7 @@ async function save(s,remove=false){
 function upload(file,p=map.getCenter()){
  dialog(`<form class="pad" id="upload"><h2>上傳照片</h2>
  <label id="drop"><input type="file" accept="image/*" hidden><span>${icon('camera')} 選擇照片或拖曳至此</span><img hidden></label>
+ <div id="metadata" hidden></div>
  <input name="title" required maxlength="60" placeholder="景點名稱" aria-label="景點名稱">
  <div class="row"><input id="place" placeholder="地名、座標或含座標的地圖網址"><button type="button" id="find">定位</button></div>
  <div id="mini"></div><small id="location"></small>
@@ -171,32 +178,38 @@ function upload(file,p=map.getCenter()){
  const form=$('#upload'),input=$('#drop input'),preview=$('#drop img'),status=$('#status')
  const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini);modal.addEventListener('close',()=>mini.remove(),{once:true})
  const marker=L.marker(p,{icon:L.divIcon({className:'dot'}),draggable:true}).addTo(mini)
- function set(point,zoom=mini.getZoom()){
+ let manualPoint=p
+ function set(point,zoom=mini.getZoom(),manual=true){
+  if(manual)manualPoint=point
   mini.setView(point,zoom);marker.setLatLng(point);$('#location').textContent='選定位置　'+coords(marker.getLatLng())
  }
  mini.on('click',e=>set(e.latlng));marker.on('dragend',()=>set(marker.getLatLng()));set(p)
  $('#find').onclick=async()=>{try{set(await locate($('#place').value.trim(),mini),16)}catch{status.textContent='定位失敗，請點地圖或填入緯度、經度'}}
  $('#place').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#find').click()}}
- let img,info,version=0
+ let img,camera,version=0
+ const metadata=$('#metadata')
  async function read(f){
  if(!f)return
  const v=++version
  const enable=ok=>form.querySelectorAll('button:not(#find)').forEach(b=>b.disabled=!ok)
- enable(false);status.textContent='正在讀取照片…'
+ enable(false);metadata.hidden=true;img=null;preview.hidden=true;form.querySelector('#drop span').hidden=false
+ status.textContent='正在讀取照片…'
  try{
- const meta=await exifr.parse(f).catch(()=>null)
+ const [meta,location]=await Promise.all([exifr.parse(f).catch(()=>null),exifr.gps(f).catch(()=>null)])
  const bitmap=await createImageBitmap(f)
- if(v!==version){bitmap.close();return}
+ if(v!==version||!form.isConnected||!modal.open){bitmap.close();return}
  const scale=Math.min(1,1920/Math.max(bitmap.width,bitmap.height))
  const canvas=document.createElement('canvas')
  canvas.width=bitmap.width*scale;canvas.height=bitmap.height*scale
  canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close()
  img=canvas.toDataURL('image/jpeg',.86)
  preview.src=img;preview.hidden=false;$('#drop span').hidden=true
- const gps=valid(meta?.latitude,meta?.longitude)
- if(gps)set([meta.latitude,meta.longitude],16)
- info=[meta?.Model,meta?.FocalLength&&meta.FocalLength+'mm',meta?.FNumber&&'ƒ/'+meta.FNumber,meta?.ISO&&'ISO '+meta.ISO].filter(Boolean).join(' · ')
- status.textContent=(gps?'已讀取 GPS，請確認位置。':'無 GPS，請確認或調整地圖位置。')+info
+ const gps=valid(location?.latitude,location?.longitude)
+ if(gps)set([location.latitude,location.longitude],16,false)
+ else set(manualPoint,12,false)
+ camera=cameraData(meta)
+ metadata.innerHTML=settings(camera);metadata.hidden=false;icons()
+ status.textContent=gps?'已依照片 GPS 定位，可拖曳標記微調。':'照片沒有 GPS，請搜尋地名或點選地圖確認位置。'
  enable(true)
  }catch{status.textContent='無法讀取，請改用 JPG、PNG 或 WebP 照片。'}
  }
@@ -208,7 +221,7 @@ function upload(file,p=map.getCenter()){
  const title=form.elements.namedItem('title').value.trim()
  if(!img||!title)return
  const {lat,lng}=marker.getLatLng().wrap()
- const s={id:crypto.randomUUID(),local:true,lat,lng,img,title,note:[form.note.value.trim(),info].filter(Boolean).join(' · '),author:'我',time:Date.now()}
+ const s={id:crypto.randomUUID(),local:true,lat,lng,img,title,note:form.note.value.trim(),camera,author:'我',time:Date.now()}
  try{await save(s)}catch{status.textContent='本機儲存失敗，請檢查瀏覽器空間。';return}
  filter=0;query.value='';page(false);map.setView(pos(s),14)
  if(e.submitter?.value==='public')publish(s)
@@ -220,7 +233,7 @@ map.on('click',e=>{if(!map._popup?.isOpen())upload(null,e.latlng)})
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)upload(e.dataTransfer.files[0])}
 function publish(s){
- const body=`PhotoMap: ${coords(s)}\n${s.note.replace(/@/g,'＠')}\n\n<!-- 請在下方貼上照片，等待圖片上傳完成後送出 -->\n\n`
+ const body=`PhotoMap: ${coords(s)}\n${s.note.replace(/@/g,'＠')}\n${s.camera?'PhotoMap-EXIF: '+JSON.stringify(s.camera).replace(/@/g,'＠')+'\n':''}\n<!-- 請在下方貼上照片，等待圖片上傳完成後送出 -->\n\n`
  const url=github+'/issues/new?'+new URLSearchParams({title:'[PhotoMap] '+s.title.replace(/@/g,'＠'),body})
  dialog(`<div class="pad"><h2>公開到 GitHub</h2><p>本機已儲存。送出後，所有人都能看到照片、選定座標、拍攝資訊與 GitHub 帳號。</p>
  <p>1. 複製處理過的照片，或下載後夾帶檔案。</p><div class="row"><button id="clip">${icon('copy')}複製照片</button><a href="${s.img}" download="photomap.jpg">下載 JPG</a></div>
@@ -238,7 +251,7 @@ function parseIssue(i){
  const m=i.body.match(/^PhotoMap: (-?[\d.]+), (-?[\d.]+)/)
  const pics=i.body.match(/https:\/\/github\.com\/user-attachments\/assets\/[a-f0-9-]{36}\b/gi)?.slice(0,8)
  if(!m||!valid(+m[1],+m[2])||!pics)return []
- return [{id:'gh'+i.number,number:i.number,lat:+m[1],lng:+m[2],title:i.title.slice(11,81),author:i.user.login,img:pics[0],pics,note:i.body.split('\n')[1]?.slice(0,350)}]
+ return [{id:'gh'+i.number,number:i.number,lat:+m[1],lng:+m[2],title:i.title.slice(11,81),author:i.user.login,img:pics[0],pics,camera:issueCamera(i.body),note:i.body.split('\n')[1]?.slice(0,350)}]
 }
 let syncing=false,last=0
 async function sync(){
