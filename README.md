@@ -15,3 +15,7 @@
 使用 Node 24，依序執行 `npm ci`、`npm run dev`。發布前執行 `npm run build` 和 `npm test`，測試使用本機 Edge 和模擬的 GitHub 回應。將 docs 與原始碼一起推送至 main，GitHub Pages 從 /docs 發布。
 
 地圖由 OpenStreetMap 提供，地名查詢使用 Photon。搜尋地名時會傳送查詢文字與地圖中心。示範照片來自 [Unsplash](https://unsplash.com/license)，攝影者與各張來源見 [samples.json](samples.json) 及景點詳情。
+
+## 地圖主題
+
+右上角可切換經典彩色及低彩度簡約地圖。主地圖與新增照片的定位地圖共用設定，保存在目前瀏覽器。採用 OpenFreeMap 向量圖磚，優先採用繁體中文地名，再使用 OpenCC 轉換其他中文名稱，找不到中文時顯示當地地名。若圖源設定無法取得，會退回 OpenStreetMap 原始圖磚，屆時地名依圖磚所示。

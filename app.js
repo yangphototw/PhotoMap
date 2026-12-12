@@ -30,9 +30,9 @@ const all=()=>[...mine,...shared,...samples]
 const pos=s=>[s.lat,s.lng]
 const coords=s=>pos(s).map(x=>x.toFixed(5)).join(', ')
 const map=L.map('map',{zoomControl:false,zoomSnap:.25}).setView([25.1,121.65],10)
-function base(m){L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(m)}
-base(map)
-L.control.zoom({position:'bottomright'}).addTo(map)
+import {base} from './themes.js'
+base(map,true)
+L.control.zoom({position:'bottomright',zoomInTitle:'放大',zoomOutTitle:'縮小'}).addTo(map)
 function pin(s,count){
  return L.divIcon({className:'pin',iconSize:[64,64],html:`<img src="${s.img}" alt="${safe(s.title)}">${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
 }
@@ -169,7 +169,7 @@ function upload(file,p=map.getCenter()){
  <small id="status">可點地圖調整位置，公開前請確認座標。</small>
  <div class="row"><button disabled>只存此裝置</button><button disabled class="primary" value="public">公開投稿 ↗</button></div></form>`)
  const form=$('#upload'),input=$('#drop input'),preview=$('#drop img'),status=$('#status')
- const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini)
+ const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini);modal.addEventListener('close',()=>mini.remove(),{once:true})
  const marker=L.marker(p,{icon:L.divIcon({className:'dot'}),draggable:true}).addTo(mini)
  function set(point,zoom=mini.getZoom()){
   mini.setView(point,zoom);marker.setLatLng(point);$('#location').textContent='選定位置　'+coords(marker.getLatLng())
@@ -265,5 +265,6 @@ async function init(){
  setInterval(sync,120000);window.onfocus=sync
 }
 init()
+
 
 
