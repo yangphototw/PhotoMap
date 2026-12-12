@@ -21,11 +21,11 @@ export async function recent(){
  return (await r.json()).map(spot)
 }
 export async function submit(s){
- const {img,title,note,camera,lat,lng,id,author}=s
+ const {img,title,note,camera,lat,lng,heading,id,author}=s
  const form=new FormData()
  const photo=await (await fetch(img)).blob()
  if(photo.size>2097152)throw Error('照片超過 2 MB，請縮小後再試')
- form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,author:author==='我'?'':author}))
+ form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,author:author==='我'?'':author}))
  form.append('photo',photo,'upload.jpg')
  const response=await fetch(endpoint+'/upload',{method:'POST',body:form,signal:AbortSignal.timeout(45000)})
  const data=await response.json()

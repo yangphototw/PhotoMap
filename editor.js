@@ -55,7 +55,9 @@ async function decode(file){
  thumb.width=100;thumb.height=100
  const edge=Math.min(img.width,img.height)
  thumb.getContext('2d').drawImage(img,(img.width-edge)/2,(img.height-edge)/2,edge,edge,0,0,100,100)
- return {img,thumb:thumb.toDataURL('image/jpeg',.8),gps,camera:cameraData(meta),rot:0,x:0,y:0,zoom:1,fit:false}
+ const direction=meta?.GPSImgDirection
+ const heading=Number.isFinite(direction)&&meta.GPSImgDirectionRef==='T'?Math.round(direction)%360:null
+ return {img,heading,thumb:thumb.toDataURL('image/jpeg',.8),gps,camera:cameraData(meta),rot:0,x:0,y:0,zoom:1,fit:false}
 }
 
 export function createEditor(form,change){

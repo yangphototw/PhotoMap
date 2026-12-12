@@ -24,7 +24,9 @@ export function record(input){
  check(Number.isFinite(lat)&&Math.abs(lat)<=90&&Number.isFinite(lng)&&Math.abs(lng)<=180,'座標無效')
  const title=cleanText(input.title,60)
  check(title,'請填寫景點名稱')
- return {id,title,note:cleanText(input.note||'',240),lat:+lat.toFixed(5),lng:+lng.toFixed(5),
+ const heading=input.heading??null
+ check(heading===null||(Number.isInteger(heading)&&heading>=0&&heading<360),'拍攝方向無效')
+ return {id,title,heading,note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
   author:cleanText(input.author||'',24)||'匿名攝影師',camera:cleanCamera(input.camera),time:Date.now()}
 }
 // Accept a single baseline JPEG scan from canvas. Strip APP and comment segments.
