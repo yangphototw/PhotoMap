@@ -1,3 +1,24 @@
+#igSettings{border-top:1px solid #0001;border-bottom:1px solid #0001;padding:12px 0;margin:12px 0}
+#igSettings summary,.ig-team summary{cursor:pointer;font-size:14px;font-weight:600;line-height:1.6;color:#185eae}
+#igSettings form,#igList>div{display:flex;align-items:center;gap:6px;margin:8px 0}
+#igList>div{border-top:1px solid #0001;padding-top:8px}
+#igList strong,#addIG input{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+#addIG input{font-size:16px}
+#igSettings button,.ig-switch button{background:#f1f1f5;color:#393940;font-size:13px;padding:9px 11px;border-radius:14px;max-width:100%;overflow-wrap:anywhere}
+#addIG button,.ig-switch [aria-pressed=true]{background:#1c1c1e;color:white}
+#igList button:last-child{color:#a22}
+#igSettings small,.ig-team small{display:block;line-height:1.55;font-size:12px;color:#6f7077}
+.ig-entry{min-width:0}
+.ig-switch{display:flex;gap:6px;flex-wrap:wrap}
+.ig-switch:not(:empty),.ig-team,.ig-team label{margin-top:9px}
+.ig-team label{display:grid;gap:5px;font-size:14px;font-weight:600}
+.ig-team input{width:100%;min-width:0}
+.ig-credits{display:flex;flex-wrap:wrap;gap:0 12px;min-width:0;max-width:100%}
+article .ig-credits,#card .ig-credits{max-height:75px;overflow-y:auto;scrollbar-width:thin}
+.ig-switch .manage-ig{color:#165da8;background:#eff4fb}
+#igSettings form input{width:100%}
+article .ig-credit,#card .ig-credit{flex:none}
+#card .ig-credits{padding-bottom:6px}
 .fields .ig-field,#album .ig-field{display:grid;gap:5px;font-size:14px;font-weight:600;min-width:0}
 .ig-field small{font-weight:400;font-size:12px;line-height:1.5;color:#686871}
 .ig-field input{width:100%;min-width:0}

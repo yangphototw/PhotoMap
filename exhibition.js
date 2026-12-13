@@ -75,9 +75,11 @@ export function setupSharing(form,library,initial={},edit=false){
   postHelp.classList.toggle('bad-link',url===null)
   const name=url?postHandle(input.value):''
   if(!manual&&(!edit||!saved)){
-   account.value=name?'@'+name:saved
+   const pinned=account.dataset.fixed==='yes'
+   account.value=name&&!pinned?'@'+name:saved
+   account.dispatchEvent(new Event('ig-prefill'))
    account.setCustomValidity('')
-   note.textContent=name?'已從貼文網址帶入，請確認是你的帳號。':url?(saved?'網址未含帳號，已帶入上次的 IG，請確認。':'這個網址沒有帳號。可填入自己的 IG，之後會自動帶入。'):originalHint
+   note.textContent=pinned?'已帶入預設帳號，可切換本篇署名。':name?'已從貼文網址帶入，請確認是你的帳號。':url?(saved?'網址未含帳號，已帶入上次的 IG，請確認。':'這個網址沒有帳號。可填入自己的 IG，之後會自動帶入。'):originalHint
   }
   if(!edit){
    preview.replaceChildren()
@@ -93,7 +95,7 @@ export function setupSharing(form,library,initial={},edit=false){
  check()
  if(!edit){
   const tabs=form.querySelectorAll('.source-tabs button')
-  const label=account.closest('label'),home=document.createComment('IG')
+  const label=account.closest('.ig-entry'),home=document.createComment('IG')
   label.before(home)
   const mode=ig=>{
    if(ig)section.append(label)
@@ -222,7 +224,7 @@ export function setupPortfolio(open,pin,toast){
     return
    }
    pad.querySelector('h2').textContent=items[0].author
-   pad.querySelector('.bio').innerHTML=credit(items[0])
+   pad.querySelector('.bio').innerHTML=credit({instagram:items[0].instagram})
    pad.querySelector('strong').textContent=places(items).length+' 個景點 · '+items.length+' 組作品'+(next?'（已載入）':'')
    map.fitBounds(items.map(s=>[s.lat,s.lng]),{padding:[38,38],maxZoom:15,animate:false})
   })

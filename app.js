@@ -54,7 +54,7 @@ function pin(s,count){
 }
 const portfolio=setupPortfolio(detail,pin,toast)
 const pins=new MarkerClusterGroup({maxClusterRadius:82,animate:false,iconCreateFunction:g=>pin(g.getAllChildMarkers()[0].options.spot,g.getChildCount())}).addTo(map)
-const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,owned.has(s.id)][filter]&&[s.title,s.area,s.author,s.instagram?'@'+s.instagram:''].join(' ').toLowerCase().replaceAll('臺','台').includes(query.value.trim().toLowerCase().replaceAll('臺','台')))
+const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,owned.has(s.id)][filter]&&[s.title,s.area,s.author,s.instagram?'@'+s.instagram:'',...(s.collaborators||[]).map(n=>'@'+n)].join(' ').toLowerCase().replaceAll('臺','台').includes(query.value.trim().toLowerCase().replaceAll('臺','台')))
 function fit(items=visible()){if(items.length)map.fitBounds(items.map(pos),{padding:[54,78],maxZoom:14})}
 const controls=L.control({position:'topright'})
 controls.onAdd=()=>{
@@ -374,7 +374,7 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
   const img=first?editor.export():null
   if(first&&!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
   const {lat,lng}=marker.getLatLng().wrap()
-  const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,instagram:instagram(),note:form.note.value.trim(),camera:first?.camera||null,author:form.nickname?.value.trim()||'我',time:Date.now()}
+  const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,...instagram(),note:form.note.value.trim(),camera:first?.camera||null,author:form.nickname?.value.trim()||'我',time:Date.now()}
   ready=false
   send.disabled=true
   sending=true
@@ -504,7 +504,7 @@ async function published(row,e){
 async function restoreDraft(e){
  const latest=(await recent({ids:e.s.id})).rows[0]
  if(!latest||!editable(latest))throw Error('無法讀取新版或缺少編輯權限。')
- const summary=s=>[s.title,s.author,s.instagram&&'@'+s.instagram,s.post,s.note,precise(s),headingText(s.heading)].filter(Boolean).map(safe).join('<br>')
+ const summary=s=>[s.title,s.author,s.instagram&&'@'+s.instagram,...(s.collaborators||[]).map(n=>'@'+n),s.post,s.note,precise(s),headingText(s.heading)].filter(Boolean).map(safe).join('<br>')
  dialog(`<div class="pad"><h2>比對景點版本</h2><h3>目前公開版本</h3><p>${summary(latest)}</p>
  <h3>你的草稿</h3><p>${summary(e.s)}</p>
  <button class="primary" id="resumeDraft">以新版為基礎編輯草稿</button></div>`)
@@ -516,7 +516,7 @@ function updateCardCredit(rows){
  const current=card&&rows.find(row=>row.id===card.dataset.spot)
  if(!current)return
  const text=card.querySelector(':scope > div')
- text.querySelector('.ig-credit')?.remove()
+ text.querySelector('.ig-credits')?.remove()
  text.insertAdjacentHTML('beforeend',credit(current))
 }
 function mergeLive(rows,own=false){
@@ -538,7 +538,7 @@ function mergeLive(rows,own=false){
    if(large&&!own&&deck.hidden){
     const scope=scopeParams()
     if(scope.ids&&!scope.ids.includes(row.id)||scope.bounds&&!map.getBounds().pad(.15).contains(pos(row)))continue
-    if(scope.q&&![row.title,row.author,row.instagram?'@'+row.instagram:''].join(' ').replaceAll('臺','台').toLowerCase().includes(scope.q.replaceAll('臺','台').toLowerCase()))continue
+    if(scope.q&&![row.title,row.author,row.instagram?'@'+row.instagram:'',...(row.collaborators||[]).map(n=>'@'+n)].join(' ').replaceAll('臺','台').toLowerCase().includes(scope.q.replaceAll('臺','台').toLowerCase()))continue
    }
    if(deck.hidden)community.unshift(row)
    else community.push(row)

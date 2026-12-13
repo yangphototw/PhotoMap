@@ -69,7 +69,7 @@ export async function submit(s,changes,job,owner=profileKey()){
  const key=keyFor(id,!editing)
  if(!key)throw Error('此裝置沒有編輯權限')
  form.append('key',key)
- form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,post:s.post,placeId:s.placeId,portfolio:s.portfolio,instagram:s.instagram,author:author==='我'?'':author,
+ form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,post:s.post,placeId:s.placeId,portfolio:s.portfolio,instagram:s.instagram,collaborators:s.collaborators,author:author==='我'?'':author,
   edit:editing,version:s.version||0,cameras,order:changes?.order,job}))
  for(const img of files){
   const photo=await (await fetch(img)).blob()

@@ -1,3 +1,4 @@
+import {handle} from '../instagram.js'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 
 const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
@@ -47,7 +48,7 @@ export async function preferences(req,env,path,headers){
   const match=/^Bearer ([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'')
   if(!match)return done(error(401))
   user=match[1];secret=match[2]
-  op={kind:path.slice(1),changes:body.changes}
+  op={kind:path.slice(1),changes:body.changes,ig:body.ig}
  }
  op.key=await digest(secret)
  const stub=env.PREFERENCES.get(env.PREFERENCES.idFromName(user))
@@ -69,7 +70,7 @@ export class PrivateChoices{
   this.sql.exec('CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, proof TEXT UNIQUE, expires INTEGER); CREATE TABLE IF NOT EXISTS choices (id TEXT PRIMARY KEY, value INTEGER, stamp INTEGER)')
  }
  async fetch(req){
-  const {kind,key,proof,changes,admin}=await req.json()
+  const {kind,key,proof,changes,admin,ig}=await req.json()
   const now=Date.now(),sql=this.sql
   if(kind==='login'){
    sql.exec('DELETE FROM sessions WHERE expires<=?',now)
@@ -96,13 +97,24 @@ export class PrivateChoices{
   if(kind!=='preferences'||!Array.isArray(changes)||changes.length>300||
    !changes.every(r=>Array.isArray(r)&&r.length===3&&typeof r[0]==='string'&&validId.test(r[0])&&
      [-1,0,1].includes(r[1])&&Number.isSafeInteger(r[2])&&r[2]>0))return error(400)
-  if(changes.length)this.storage.transactionSync(()=>{
+  if(ig!==undefined&&(!Array.isArray(ig)||ig.length>100||!ig.every(r=>{
+   if(!Array.isArray(r)||r.length!==3||typeof r[0]!=='string'||!Number.isSafeInteger(r[2])||r[2]<=0)return false
+   const [k,v]=r
+   if(k==='*')return v===''||!!handle(v)&&(v===handle(v)||v==='@'+handle(v))
+   return !!handle(k)&&k==='@'+handle(k)&&[0,1].includes(v)
+  })))return error(400)
+  if(ig)sql.exec('CREATE TABLE IF NOT EXISTS ig_settings (name TEXT PRIMARY KEY, data TEXT, stamp INTEGER)')
+  if(changes.length||ig?.length)this.storage.transactionSync(()=>{
+   for(const [k,v,t] of ig||[]){
+    sql.exec('INSERT INTO ig_settings VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET data=excluded.data, stamp=excluded.stamp WHERE excluded.stamp>ig_settings.stamp',k,JSON.stringify(v),Math.min(t,now+60000))
+   }
    for(const [id,value,stamp] of changes){
     sql.exec('INSERT INTO choices VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value, stamp=excluded.stamp WHERE excluded.stamp>choices.stamp',
      id,value,Math.min(stamp,now+60000))
    }
   })
   const rows=sql.exec('SELECT id,value,stamp FROM choices').toArray()
-  return Response.json({rows:rows.map(r=>[r.id,r.value,r.stamp])})
+  const settings=ig?sql.exec('SELECT name,data,stamp FROM ig_settings').toArray().map(r=>[r.name,JSON.parse(r.data),r.stamp]):undefined
+  return Response.json({rows:rows.map(r=>[r.id,r.value,r.stamp]),ig:settings})
  }
 }

@@ -19,4 +19,14 @@ export function postHandle(text){
  return handle(text.trim().match(/instagram\.com\/([a-z0-9._]+)\/(?:p|reel|tv)\//i)?.[1]||'')||''
 }
 export const invalidPost='請貼上 Instagram 貼文或 Reel 的直接網址，例如 instagram.com/p/作品編號/'
+export function coauthors(values,primary){
+ if(!Array.isArray(values))return null
+ const result=new Set()
+ for(const value of values){
+  const name=handle(value)
+  if(!name)return null
+  if(name!==primary)result.add(name)
+ }
+ return result.size<=5?[...result]:null
+}
 export const invalidIG='請填寫 IG 帳號或個人檔案網址，例如 @ray.photo。請勿貼上作品連結。'

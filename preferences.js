@@ -1,4 +1,6 @@
 import './preferences.css'
+import {handle} from './instagram.js'
+import {accountSettings} from './ig-settings.js'
 
 const storageKey='photomap.preferences.v1'
 const idPattern=/^(?:gh[1-9]\d{0,14}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/
@@ -50,6 +52,28 @@ let state=load()
 export const sessionToken=()=>state.expired?'':state.session
 export const myPortfolio=()=>request('/portfolio',{},sessionToken())
 export const profileKey=()=> 'photomap.instagram.'+(state.session?.split('.')[0]||'guest')
+function migrateAccount(){
+ state.ig??={}
+ try{
+  const old=handle(localStorage.getItem(profileKey()))
+  if(old&&!state.ig['*'])state.ig['*']=[old,1,true]
+ }catch{}
+}
+migrateAccount()
+const pendingIG=()=>Object.values(state.ig||{}).some(r=>r[2])
+export function accounts(){
+ const data=state.ig||{}
+ const names=Object.keys(data).filter(k=>k.startsWith('@')&&data[k][0]===1&&handle(k)).map(k=>handle(k)).sort()
+ const value=data['*']?.[0]||''
+ const preferred=handle(value)&&(!value.startsWith('@')||names.includes(handle(value)))?value:''
+ return {names,preferred}
+}
+export function changeIG(changes){
+ state.ig??={}
+ for(const [k,v] of Object.entries(changes))state.ig[k]=[v,Math.max(Date.now(),(state.ig[k]?.[1]||0)+1),true]
+ persist();updateStorage();schedule()
+}
+const renderAccounts=accountSettings(accounts,changeIG)
 export const choices={}
 function rebuild(){
  for(const id of Object.keys(choices))delete choices[id]
@@ -60,6 +84,7 @@ function persist(){
  try{
   localStorage.setItem(storageKey,JSON.stringify(state))
   localStorage.removeItem('choices')
+  if(state.ig?.['*'])localStorage.removeItem(profileKey())
   durable=true
  }catch{durable=false}
 }
@@ -70,7 +95,7 @@ function message(){
  if(!state.session)return '本機保存'
  if(!navigator.onLine)return '離線暫存'
  if(problem||!client||!url)return '等待同步'
- if(working||Object.values(state.rows).some(r=>r[2]))return '同步中'
+ if(working||pendingIG()||Object.values(state.rows).some(r=>r[2]))return '同步中'
  return '已同步'
 }
 export function updateStorage(){
@@ -81,6 +106,7 @@ export function updateStorage(){
  badge.textContent=msg
  status.dataset.state=msg==='已同步'?'ok':['無法儲存','請重新登入','等待同步'].includes(msg)?'alert':'local'
  if(!panel.open)return
+ renderAccounts()
  const ids=new Set(known().map(x=>x.id))
  const entries=Object.entries(choices)
  const missing=entries.filter(([id])=>!ids.has(id)).length
@@ -88,11 +114,11 @@ export function updateStorage(){
  $('#missing').textContent=missing?`有 ${missing} 筆景點尚未載入、已下架或僅存在其他裝置。選擇仍保留。`:''
  $('#storageState').textContent=msg
  $('#saveInfo').textContent=!durable?'瀏覽器拒絕儲存或空間不足，關閉頁面後可能遺失。':
- state.session?state.expired?'登入已到期，請用相同帳號登入以補傳紀錄。':msg==='已同步'?'想去與略過已私密同步。只有景點編號、選擇與更新時間會同步，照片不會重傳。':'變更已留在這台裝置，連線恢復後會自動重試。':
+ state.session?state.expired?'登入已到期，請用相同帳號登入以補傳紀錄。':msg==='已同步'?'想去、略過和 IG 帳號設定已私密同步，照片不會重傳。':'變更已留在這台裝置，連線恢復後會自動重試。':
  '這些紀錄保存在目前瀏覽器。換裝置、使用無痕模式或清除網站資料後，可能看不到。'
  $('#googleInfo').textContent=inApp?'內建瀏覽器的紀錄與 Safari、Chrome 分開。請在系統瀏覽器開啟，原有紀錄不會自動移轉。':
  !client?'Google 同步尚未啟用或暫時無法連線，仍可在本機使用。':
- '登入後合併本機與帳號紀錄，衝突時保留較新的選擇。照片與編輯權限不會移轉。'
+ '登入後合併本機收藏和 IG 帳號設定，衝突時保留較新的選擇。照片與編輯權限不會移轉。'
  $('#signIn').hidden=!!state.session&&!state.expired
  $('#syncNow').hidden=!state.session||state.expired
  $('#signOut').hidden=!state.session
@@ -144,8 +170,18 @@ async function sync(){
  working=true;problem=false;updateStorage()
  const batch=Object.entries(state.rows).filter(([,r])=>r[2]).slice(0,300).map(([id,[v,t]])=>[id,v,t])
  try{
-  const {rows}=await request('/preferences',{changes:batch},session)
+  const ig=Object.entries(state.ig||{}).filter(([,v])=>v[2]).slice(0,100).map(([k,[v,t]])=>[k,v,t])
+  const {rows,ig:remote}=await request('/preferences',{changes:batch,ig},session)
   if(session!==state.session)return
+  if(remote){
+   const sentIG=new Map(ig.map(([k,,t])=>[k,t]))
+   state.ig??={}
+   for(const [k,v,t] of remote){
+    const current=state.ig[k]
+    if(current?.[2]&&current[1]!==sentIG.get(k))continue
+    state.ig[k]=[v,t,false]
+   }
+  }else if(ig.length)problem=true
   const sent=new Map(batch.map(([id,,t])=>[id,t]))
   let redraw=false
   for(const [id,v,t] of rows){
@@ -162,7 +198,7 @@ async function sync(){
   if(err.status===401){state.expired=true;persist();updateStorage();googleButton()}
  }finally{
   working=false;updateStorage()
-  if(!problem&&Object.values(state.rows).some(r=>r[2]))schedule()
+  if(!problem&&(pendingIG()||Object.values(state.rows).some(r=>r[2])))schedule()
  }
 }
 async function login({credential}){
@@ -178,7 +214,10 @@ async function login({credential}){
    failed('請使用原帳號，或先登出並清除此裝置的同步紀錄。')
    return
   }
+  if(!state.session)try{localStorage.removeItem(profileKey())}catch{}
   state.admin=admin;state.session=session;state.expired=false;state.prompted=true
+  migrateAccount()
+  $('#addIG input').value=''
   banner.hidden=true;persist();changed(true);await sync()
  }catch{failed('登入未完成，請重試。本機選擇仍會保留。')}
 }
@@ -222,10 +261,12 @@ panel.querySelector('.close').onclick=()=>panel.close()
 $('#syncNow').onclick=sync
 $('#signOut').onclick=async()=>{
  if(working)return
- const pending=Object.values(state.rows).some(r=>r[2])
+ const pending=pendingIG()||Object.values(state.rows).some(r=>r[2])
  if(!confirm(pending?'尚有未同步的變更。登出會捨棄未同步的紀錄，確定嗎？':'登出會移除此裝置的同步紀錄，雲端紀錄仍保留。確定嗎？'))return
  const session=state.session
  state={...empty(),prompted:true}
+ $('#addIG input').value=''
+ $('#igSettings').open=false
  persist();rebuild();changed(true);updateStorage();googleButton()
  window.google?.accounts?.id.disableAutoSelect()
  await request('/logout',{},session).catch(()=>{})
@@ -238,7 +279,7 @@ export function initStorage(onChange,items){
  window.addEventListener('storage',e=>{
   if(e.key!==storageKey&&e.key!==null)return
   const next=load(),different=next.session!==state.session
-  state=next;rebuild();updateStorage();changed(different)
+  state=next;if(different)$('#addIG input').value='';rebuild();updateStorage();changed(different)
   if(different)googleButton()
  })
  window.addEventListener('online',sync)

@@ -209,7 +209,7 @@ export class PhotoLibrary {
   const {item,hash}=input
   const old=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.id)?.data||'null')
   const photos=indices.map(i=>album[i])
-  const row={post:old?.post||'',placeId:old?.placeId||item.id,photographer:old?.photographer||'',instagram:old?.instagram||'',...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,updated:Date.now(),size:(old?.size||0)+added,camera:photos[0]?.camera??null,photos}
+  const row={collaborators:old?.collaborators||[],post:old?.post||'',placeId:old?.placeId||item.id,photographer:old?.photographer||'',instagram:old?.instagram||'',...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,updated:Date.now(),size:(old?.size||0)+added,camera:photos[0]?.camera??null,photos}
    for(const id of ids)this.run('UPDATE media SET published=1 WHERE id=?',id)
    this.run('INSERT INTO spots(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',item.id,JSON.stringify(row))
   return row
@@ -282,7 +282,7 @@ export class PhotoLibrary {
     }
     const q=u.searchParams.get('q')?.trim().slice(0,80)
     if(q){
-     filters.push("instr(replace(lower(json_extract(data,'$.title')||' '||json_extract(data,'$.author')||' @'||coalesce(json_extract(data,'$.instagram'),'')),'臺','台'),?)>0")
+     filters.push("instr(replace(lower(json_extract(data,'$.title')||' '||json_extract(data,'$.author')||' @'||coalesce(json_extract(data,'$.instagram'),'')||' '||coalesce((SELECT group_concat('@'||value,' ') FROM json_each(data,'$.collaborators')),'')),'臺','台'),?)>0")
      args.push(q.toLowerCase().replaceAll('臺','台'))
     }
     const page=this.run('SELECT seq,data FROM spots WHERE '+filters.join(' AND ')+' ORDER BY seq DESC LIMIT 201',...args)
