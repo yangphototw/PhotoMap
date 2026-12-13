@@ -84,7 +84,8 @@ const source=fetch('https://tiles.openfreemap.org/planet',{signal:AbortSignal.ti
 
 export function base(map,controls=false){
  let layer
- map.setMinZoom(2).setMaxZoom(19)
+ const maxZoom=controls?19:21
+ map.setMinZoom(2).setMaxZoom(maxZoom)
  const target=map.getContainer()
  const draw=async()=>{
   target.dataset.theme=theme
@@ -93,10 +94,10 @@ export function base(map,controls=false){
   if(layer)map.removeLayer(layer)
   const simple=theme==='simple'
   layer=url?leafletLayer({
-   url,maxDataZoom:14,maxZoom:19,tileDelay:0,...style(simple),
+   url,maxDataZoom:14,maxZoom,maxNativeZoom:19,tileDelay:0,...style(simple),
    attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · '+osm
   }):L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
-   maxZoom:19,attribution:osm,className:simple?'muted':''
+   maxZoom,maxNativeZoom:19,attribution:osm,className:simple?'muted':''
   })
   layer.addTo(map)
  }

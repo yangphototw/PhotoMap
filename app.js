@@ -7,7 +7,7 @@ import {createIcons,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,H
 import {studio,createEditor} from './editor.js'
 import './polish.css'
 import {choices,selectChoice,resetChoices,initStorage,updateStorage,configureStorage} from './preferences.js'
-import {adjust,positionIcon,precise,headingText} from './position.js'
+import {adjust,positionIcon,precise,headingText,placementOptions} from './position.js'
 import {editAlbum,claim} from './album.js'
 import {connect,googleClient,endpoint,owned,recent,submit,editable} from './community.js'
 import {cameraData,cameraFields,issueCamera} from './camera.js'
@@ -263,23 +263,43 @@ function upload(files,p=map.getCenter(),suggested='',picked=false){
  <small>${endpoint?'公開後可見照片、座標、方向、署名與拍攝參數。僅此瀏覽器可編輯，請保留網站資料。':'公開投稿需登入 GitHub 並附加照片。'}</small>
  <div class="row submit"><button disabled>只存此裝置</button><button disabled class="primary" value="public">${endpoint?'一鍵公開上傳':'公開投稿 ↗'}</button></div></section></form>`)
  const form=$('#upload'),status=$('#status'),metadata=$('#metadata')
- const mini=L.map('mini',{zoomControl:false}).setView(p,12);base(mini)
+ const mini=L.map('mini',{...placementOptions,scrollWheelZoom:false}).setView(p,12);base(mini)
  L.control.zoom({position:'topright',zoomInTitle:'放大',zoomOutTitle:'縮小'}).addTo(mini)
- const marker=L.marker(p,{icon:positionIcon(null),draggable:true}).addTo(mini)
- let heading=null,angleEdited=false
+ const marker=L.marker(p,{icon:positionIcon(null),draggable:true,autoPan:false,autoPanOnFocus:false}).addTo(mini)
+ const back=L.control({position:'topleft'})
+ back.onAdd=()=>{
+  const button=L.DomUtil.create('button','back-to-pin')
+  button.type='button';button.textContent='回到機位'
+  button.onclick=()=>mini.panTo(marker.getLatLng(),{animate:false})
+  L.DomEvent.disableClickPropagation(button)
+  return button
+ }
+ back.addTo(mini)
+ function checkPin(){back.getContainer().hidden=mini.getBounds().contains(marker.getLatLng())}
+ mini.on('moveend',checkPin)
+ let heading=null,angleEdited=false,shownHeading=null
  $('#refine').onclick=()=>{
   const gps=first?.gps
   adjust(marker.getLatLng(),heading,(point,angle)=>{
-   angleEdited=true;heading=angle;set(point,19)
+   angleEdited=true;heading=angle
+   set(point,mini.getBounds().contains(point)?undefined:mini.getZoom())
   },valid(gps?.latitude,gps?.longitude)?[gps.latitude,gps.longitude]:null)
  }
  let manual=false,first=null,ready=false
- function set(point,zoom=mini.getZoom(),user=true){
-  if(user){manual=true;status.textContent='已手動選定位置'}
-  mini.setView(point,zoom,{animate:false});marker.setLatLng(point).setIcon(positionIcon(heading))
+ function readPosition(){
   $('#location').textContent=precise(marker.getLatLng())+(heading==null?'':'\n'+headingText(heading))
  }
- mini.on('click',e=>set(e.latlng));marker.on('dragend',()=>set(marker.getLatLng()));set(p,12,false)
+ function set(point,zoom,user=true){
+  if(user){manual=true;status.textContent='已手動選定位置'}
+  if(zoom!==undefined)mini.setView(point,zoom,{animate:false})
+  marker.setLatLng(point)
+  checkPin()
+  if(heading!==shownHeading){marker.setIcon(positionIcon(heading));shownHeading=heading}
+  readPosition()
+ }
+ mini.on('click',e=>set(e.latlng))
+ marker.on('drag',readPosition).on('dragend',()=>set(marker.getLatLng()))
+ set(p,12,false)
  const place=$('#place'),titleInput=form.elements.namedItem('title')
  titleInput.value=suggested.slice(0,60)
  if(picked){set(p,18);status.textContent='使用剛才選定的位置，可拖動標記微調。'}
@@ -300,7 +320,7 @@ function upload(files,p=map.getCenter(),suggested='',picked=false){
   if(!shot){first=null;return}
   if(first!==shot&&!angleEdited){
    heading=shot.heading
-   if(manual)set(marker.getLatLng(),mini.getZoom(),false)
+   if(manual)set(marker.getLatLng(),undefined,false)
   }
   if(first!==shot&&!manual){
    const gps=shot.gps

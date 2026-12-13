@@ -21,12 +21,9 @@ function towards(start,end){
  const x=Math.cos(a)*Math.sin(b)-Math.sin(a)*Math.cos(b)*Math.cos(l)
  return (Math.round(Math.atan2(y,x)/degree)+360)%360
 }
-function shift(p,angle,meters){
- const lat=p.lat*degree,d=meters/6371000,t=angle*degree
- const next=Math.asin(Math.sin(lat)*Math.cos(d)+Math.cos(lat)*Math.sin(d)*Math.cos(t))
- const lng=p.lng+Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(lat),Math.cos(d)-Math.sin(lat)*Math.sin(next))/degree
- return L.latLng(next/degree,lng).wrap()
-}
+// Clicking or dragging a pin must not also move the camera.
+export const placementOptions={zoomControl:false,inertia:false,doubleClickZoom:false,
+ zoomAnimation:false,markerZoomAnimation:false,bounceAtZoomLimits:false,boxZoom:false}
 export function adjust(initial,heading,apply,gps){
  const sheet=document.createElement('dialog')
  sheet.id='position'
@@ -40,20 +37,16 @@ export function adjust(initial,heading,apply,gps){
  <div class="position-panel">
  <div class="position-row"><strong id="bearing"></strong><button id="centerPos">回到機位</button></div>
  ${editing?`<div class="position-tabs"><button id="setPoint">調整機位</button><button id="setAngle">拍攝方向</button></div>
- <small id="instruction"></small>
- <div class="position-row" id="movement">
- <select id="meters" aria-label="每次移動距離"><option value="1">1 公尺</option><option value="5">5 公尺</option><option value="10">10 公尺</option></select>
- <div class="nudges">${['北','東','南','西'].map((n,i)=>`<button data-nudge="${90*i}" aria-label="往${n}移動">${['↑','→','↓','←'][i]}</button>`).join('')}</div>
- </div>
+ <div class="position-tools"><small id="instruction"></small>
  <div class="position-row" id="angleTools" hidden><button id="ccw" aria-label="逆時針一度">−1°</button>
  <input type="range" id="direction" min="0" max="359" step="1" aria-label="拍攝方位角">
- <button id="cw" aria-label="順時針一度">+1°</button></div>
+ <button id="cw" aria-label="順時針一度">+1°</button></div></div>
  <div class="position-row reset-pos"><button id="resetPoint">還原本次調整</button>${gps?'<button id="restoreGps">照片 GPS</button>':''}<button id="clearAngle">清除方向</button></div>`:
  '<small>地圖上方為北。圓點是拍攝位置，藍色箭頭代表鏡頭朝向。</small>'}</div>`
  document.body.append(sheet)
  sheet.showModal()
  const $=sel=>sheet.querySelector(sel)
- const map=L.map($('#fineMap'),{zoomControl:false,zoomSnap:1}).setView(start,18)
+ const map=L.map($('#fineMap'),placementOptions).setView(start,19)
  base(map)
  L.control.zoom({position:'topright',zoomInTitle:'放大',zoomOutTitle:'縮小'}).addTo(map)
  const scale=L.control.scale({imperial:false,maxWidth:90}).addTo(map)
@@ -62,24 +55,25 @@ export function adjust(initial,heading,apply,gps){
   el.textContent=el.textContent.replace(' km',' 公里').replace(' m',' 公尺')
  }
  map.on('move',units);units()
- const marker=L.marker(point,{draggable:editing,icon:positionIcon(angle),title:'拍攝位置',autoPan:true}).addTo(map)
+ const marker=L.marker(point,{draggable:editing,icon:positionIcon(angle),title:'拍攝位置',autoPan:false,autoPanOnFocus:false}).addTo(map)
+ let shownAngle=angle
  function center(){map.panTo(point,{animate:false})}
  function update(){
   $('#readout').textContent=precise(point)
   $('#bearing').textContent=headingText(angle)
-  marker.setLatLng(point).setIcon(positionIcon(angle))
+  marker.setLatLng(point)
+  if(shownAngle!==angle){marker.setIcon(positionIcon(angle));shownAngle=angle}
   if(!editing)return
   $('#direction').value=angle??0
   $('#clearAngle').disabled=angle==null
-  $('#movement').hidden=aim
   $('#angleTools').hidden=!aim
   $('#setPoint').setAttribute('aria-pressed',!aim)
   $('#setAngle').setAttribute('aria-pressed',aim)
-  $('#instruction').textContent=aim?'點選鏡頭對準的地標，或拖曳滑桿。正北為 0°。':'點地圖或拖曳圓點選機位，再用箭頭按距離微調。'
+  $('#instruction').textContent=aim?'點選鏡頭對準的地標，或拖曳滑桿。正北為 0°。':'拖曳藍點或輕點地圖選擇機位。放大地圖可以調得更細。'
   if(aim)marker.dragging.disable()
   else marker.dragging.enable()
  }
- function move(p){point=L.latLng(p).wrap();update();center()}
+ function move(p){point=L.latLng(p).wrap();update()}
  $('#centerPos').onclick=center
  $('#cancelPos').onclick=()=>sheet.close()
  if(!editing)$('#centerPos').hidden=true
@@ -90,22 +84,20 @@ export function adjust(initial,heading,apply,gps){
  }
  sheet.onclose=()=>{map.remove();sheet.remove()}
  if(editing){
+  marker.on('drag',()=>{$('#readout').textContent=precise(marker.getLatLng())})
   marker.on('dragend',()=>move(marker.getLatLng()))
   map.on('click',e=>{
    if(!aim)return move(e.latlng)
-   if(point.distanceTo(e.latlng)>.1){angle=towards(point,e.latlng);update()}
+   if(!point.equals(e.latlng,0)){angle=towards(point,e.latlng);update()}
   })
   $('#setPoint').onclick=()=>{aim=false;update()}
-  $('#setAngle').onclick=()=>{aim=true;update();center()}
+  $('#setAngle').onclick=()=>{aim=true;update()}
   $('#direction').oninput=e=>{angle=+e.target.value;update()}
   $('#ccw').onclick=()=>{angle=((angle??0)+359)%360;update()}
   $('#cw').onclick=()=>{angle=((angle??0)+1)%360;update()}
   $('#clearAngle').onclick=()=>{angle=null;update()}
-  $('#resetPoint').onclick=()=>{angle=heading;move(start)}
-  if(gps)$('#restoreGps').onclick=()=>move(gps)
-  for(const btn of sheet.querySelectorAll('[data-nudge]')){
-   btn.onclick=()=>move(shift(point,+btn.dataset.nudge,+$('#meters').value))
-  }
+  $('#resetPoint').onclick=()=>{angle=heading;move(start);center()}
+  if(gps)$('#restoreGps').onclick=()=>{move(gps);center()}
  }
  update()
 }

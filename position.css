@@ -4,7 +4,7 @@
 .tripod span i{position:absolute;bottom:50%;left:-12px;width:64px;height:68px;clip-path:polygon(0 0,100% 0,50% 100%);background:linear-gradient(transparent,#007aff88 80%)}
 .tripod span:before{content:"";position:absolute;left:11px;top:-10px;width:18px;height:16px;background:#0967df;clip-path:polygon(50% 0,100% 100%,50% 80%,0 100%)}
 #position{width:min(700px,96vw);max-height:96dvh;overflow:auto}
-.position-bar,.position-row,.position-tabs,.nudges,.location-row{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.position-bar,.position-row,.position-tabs,.location-row{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .position-bar{padding:8px 10px}
 .position-bar strong{font-size:17px}
 .position-bar button,#centerPos,#refine,#viewPoint,.reset-pos button{font-size:14px;color:#0667c9}
@@ -17,9 +17,11 @@
 .position-tabs{border-radius:14px;padding:4px;background:#efeff2}
 .position-tabs button{flex:1;font-size:14px;padding:8px}
 .position-tabs [aria-pressed=true]{background:white;box-shadow:var(--shadow)}
-.nudges button,#ccw,#cw,#meters{background:#f2f2f5;border:0;border-radius:12px;min-width:44px;height:44px;font-size:16px}
-.nudges button{font-size:22px;padding:0}
-#meters{padding:0 8px}
+#ccw,#cw{background:#f2f2f5;border:0;border-radius:12px;min-width:44px;height:44px;font-size:16px}
+.position-tools{min-height:86px;display:grid;align-content:center;gap:6px}
+#mini .back-to-pin{background:white;box-shadow:var(--shadow);font-size:13px;padding:9px 12px;border-radius:14px}
+#mini .back-to-pin[hidden],#angleTools[hidden]{display:none}
+#instruction{line-height:18px}
 #direction{flex:1;accent-color:#0768d6;cursor:pointer;background:none}
 .reset-pos button{padding:8px 3px;font-size:13px}
 #refine,#viewPoint{background:#edf5ff;padding:9px 12px;border-radius:12px}
@@ -28,4 +30,11 @@
 #viewPoint{margin-bottom:10px}
 #mini .leaflet-control-zoom.leaflet-bar{margin:8px}
 #mini .leaflet-control-zoom.leaflet-bar a{width:34px;height:34px}
-@media(max-width:480px){#position{width:100%;max-width:100%;margin:auto auto 0;border-radius:25px 25px 0 0}.position-panel{padding:4px 14px max(14px,env(safe-area-inset-bottom))}.nudges{gap:4px}.nudges button{min-width:41px}#refine{font-size:13px;padding:10px}#fineMap{height:clamp(230px,calc(93dvh - 315px),550px)}}
+@media(max-width:480px){#position{width:100%;max-width:100%;margin:auto auto 0;border-radius:25px 25px 0 0}.position-panel{padding:4px 14px max(14px,env(safe-area-inset-bottom))}#refine{font-size:13px;padding:10px}#fineMap{height:clamp(230px,calc(93dvh - 315px),550px)}}
+
+/* Keep pointer coordinates stable even during the first frame of a gesture. */
+@keyframes positionFade{from{opacity:0}to{opacity:1}}
+#position[open],#modal[open]:has(#upload){animation:positionFade .16s ease-out}
+#position #instruction{color:#525259;font-size:13px}
+#mini .tripod:active,#fineMap .tripod:active{cursor:grabbing}
+@media(prefers-reduced-motion:reduce){#position[open],#modal[open]:has(#upload){animation:none}}
