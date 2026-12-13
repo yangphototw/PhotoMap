@@ -55,8 +55,8 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
   $('#revision').hidden=false
   $('#revision').textContent='已帶入草稿並保留新版照片。請確認文字、位置及排序。超過 8 張時，請先取消部分新增照片。'
  }
- const sharing=setupSharing(form,library,fields,true)
  const instagram=setupIG(form,fields.instagram||'')
+ const sharing=setupSharing(form,library,fields,true)
  form.elements.namedItem('title').value=fields.title
  form.elements.namedItem('author').value=['我','匿名攝影師'].includes(fields.author)?'':fields.author
  form.elements.namedItem('note').value=fields.note||''
@@ -82,8 +82,9 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
    grid.append(b)
   })
   $('#cover').disabled=$('#left').disabled=!selected||busy
-  $('#right').disabled=selected===shots.length-1||busy
-  $('#unadd').hidden=shots[selected].original!=null
+  $('.albumActions').hidden=!shots.length
+  $('#right').disabled=selected>=shots.length-1||busy
+  $('#unadd').hidden=!shots.length||shots[selected].original!=null
   $('#unadd').disabled=busy
   save.disabled=busy||shots.length>8
  }
@@ -120,6 +121,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
   if(!title){status.textContent='請輸入景點名稱';return}
   const author=form.elements.namedItem('author').value.trim()||'匿名攝影師'
   const updated={...s,...sharing(),title,author,instagram:instagram(),note:form.elements.namedItem('note').value.trim(),heading,lat:point.lat,lng:point.lng}
+  if(!shots.length&&!updated.post){status.textContent='請保留 IG 貼文或加入照片。';return}
   const added=shots.filter(x=>x.original==null)
   const order=shots.map(x=>x.original??prior+added.indexOf(x))
   busy=true

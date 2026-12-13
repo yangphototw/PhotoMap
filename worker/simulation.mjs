@@ -86,6 +86,11 @@ for(let i=0;i<5;i++){
 assert.equal((await request('job?job='+broken)).status,422)
 assert.equal(lib.one('SELECT count(*) n FROM chunks').n,0)
 assert.equal(lib.one('SELECT count(*) n FROM spots').n,100)
+const link=new FormData(),linkId=crypto.randomUUID(),linkJob=crypto.randomUUID()
+link.set('input',JSON.stringify({job:linkJob,item:{id:linkId,title:'IG',lat:25,lng:121,post:'https://www.instagram.com/p/Test123/'},hash:'own',cameras:[]}))
+assert.equal((await request('upload',{method:'POST',body:link})).status,202)
+await lib.alarm()
+assert.deepEqual((await (await request('job?job='+linkJob)).json()).photos,[])
 const priv=new PrivateChoices(ctx)
 async function call(kind,props={}){return priv.fetch(new Request('https://test',{method:'POST',body:JSON.stringify({key:'regular',kind,...props})}))}
 await call('login',{proof:'guest'})

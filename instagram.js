@@ -14,5 +14,9 @@ export function postUrl(value){
  const match=value.trim().match(/^(?:https:\/\/)?(?:www\.|m\.)?instagram\.com\/(?:[a-z0-9._]{1,30}\/)?(p|reel|tv)\/([a-z0-9_-]{5,64})\/?(?:[?#].*)?$/i)
  return match?'https://www.instagram.com/'+match[1].toLowerCase()+'/'+match[2]+'/':null
 }
+export function postHandle(text){
+ if(!postUrl(text))return ''
+ return handle(text.trim().match(/instagram\.com\/([a-z0-9._]+)\/(?:p|reel|tv)\//i)?.[1]||'')||''
+}
 export const invalidPost='請貼上 Instagram 貼文或 Reel 的直接網址，例如 instagram.com/p/作品編號/'
 export const invalidIG='請填寫 IG 帳號或個人檔案網址，例如 @ray.photo。請勿貼上作品連結。'

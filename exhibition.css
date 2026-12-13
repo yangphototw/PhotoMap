@@ -1,3 +1,20 @@
+.ig-stage:empty,.albumActions[hidden]{display:none}
+.post-input small.bad-link{color:#af3028}
+.source .ig-field{display:grid;gap:4px;margin-top:12px;font-size:14px;font-weight:600}
+.ig-ready .studio{justify-content:flex-start}
+.ig-ready #pick{min-height:78px;flex:0 0 auto;gap:4px}
+.ig-ready #pick svg{display:none}
+.ig-ready #pick strong{font-size:15px}
+.ig-ready #pick span{font-size:12px;white-space:normal}
+.ig-ready .studio:has(#pick[hidden]) .ig-stage{display:none}
+.ig-stage .post-links{margin-top:0}
+#modal .hero.ig-hero{display:block;height:auto;aspect-ratio:auto;background:#f5f5f7;padding:14px 14px 12px}
+#modal .ig-hero .post-links button{position:static}
+#modal .ig-hero .post-links{margin:0 42px 10px 0}
+#card .ig-slide{grid-row:1;grid-column:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;background:#f5f5f7}
+#card .ig-slide .post-links{position:static;margin:0;padding:6px 16px;background:none;justify-content:flex-end}
+#card .ig-slide button,#card .ig-slide small{display:none}
+#card .ig-slide iframe{flex:1;min-height:0;pointer-events:none;border:0;border-radius:0}
 .source{grid-column:1/-1;padding:12px 24px;border-bottom:1px solid var(--line)}
 .source-tabs{display:flex;background:#efeff1;padding:3px;border-radius:14px;max-width:380px;margin:auto}
 .source-tabs button{flex:1;padding:9px;font-size:14px;background:none;border-radius:11px;color:#66666b}

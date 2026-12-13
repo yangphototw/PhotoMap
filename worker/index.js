@@ -211,7 +211,7 @@ export default {
    check(typeof meta==='string'&&meta.length<=8192,'缺少地點')
    const input=JSON.parse(meta)
    const editing=input.edit===true
-   check((editing||files.length)&&files.length<=8&&files.every(f=>f instanceof File),'缺少照片或地點')
+   check((editing||files.length||(library&&postUrl(input.post)))&&files.length<=8&&files.every(f=>f instanceof File),'缺少照片或地點')
    check(typeof key==='string'&&/^[a-f0-9]{64}$/.test(key),'請重新整理網站取得新版投稿功能',400)
    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
    const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')

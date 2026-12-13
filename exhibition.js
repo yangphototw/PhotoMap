@@ -1,6 +1,6 @@
 import L from 'leaflet'
 import {MarkerClusterGroup} from 'leaflet.markercluster'
-import {postUrl,invalidPost} from './instagram.js'
+import {postUrl,postHandle,invalidPost} from './instagram.js'
 import {credit} from './credit.js'
 import {sessionToken,myPortfolio} from './preferences.js'
 import {recent} from './community.js'
@@ -20,14 +20,14 @@ export function places(rows){
  return [...groups.values()]
 }
 const postInput=`<div class="post-input"><label>Instagram 貼文或 Reel<input name="post" maxlength="1024" placeholder="貼上 instagram.com/p/… 或 /reel/…" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-<small>請使用自己的公開貼文。地圖和滑卡會顯示你上傳的封面。</small><div class="preview"></div></div>`
+<small>請貼上自己的公開作品，將自動向 Instagram 載入預覽。</small><div class="preview"></div></div>`
 export function postMarkup(edit=false){
  return edit?postInput:`<section class="source"><div class="source-tabs"><button type="button" aria-pressed="true">上傳照片</button><button type="button" aria-pressed="false">IG 貼文</button></div>${postInput}</section>`
 }
 export const sharingFields=`<div class="share-options"><label>所屬景點<select name="group"></select></label><small class="place-help">同景點可收錄多位作者的作品，各自保留機位和方向。</small>
 <label class="portfolio-choice"><input type="checkbox" name="inPortfolio">加入我的公開作品地圖</label>
 <small class="portfolio-help"></small></div>`
-function displayPost(box,value){
+export function displayPost(box,value,auto=false){
  const url=postUrl(value)
  box.replaceChildren()
  if(!url)return
@@ -49,29 +49,62 @@ function displayPost(box,value){
   frame.allow='fullscreen'
   const hint=document.createElement('small')
   hint.textContent='若無法預覽，請在 Instagram 查看原文。'
-  box.append(hint,frame)
+  box.append(frame,hint)
  }
+ if(auto)btn.click()
 }
 export function setupSharing(form,library,initial={},edit=false){
  const input=form.elements.namedItem('post'),section=form.querySelector('.post-input')
  const preview=section.querySelector('.preview')
+ const account=form.elements.namedItem('instagram')
+ const saved=account.value
+ const note=account.nextElementSibling
+ const originalHint=note.textContent
+ const postHelp=section.querySelector('small'),hint=postHelp.textContent
+ let manual=false,timer
+ account.addEventListener('input',()=>{manual=true;note.textContent=originalHint})
+ if(!edit){
+  form.querySelector('#pick').before(preview)
+  preview.classList.add('ig-stage')
+ }
  const check=()=>{
-  input.setCustomValidity(postUrl(input.value)===null?invalidPost:'')
-  displayPost(preview,input.value)
+  clearTimeout(timer)
+  const url=input.disabled?'':postUrl(input.value)
+  input.setCustomValidity(url===null?invalidPost:'')
+  postHelp.textContent=url===null?invalidPost:hint
+  postHelp.classList.toggle('bad-link',url===null)
+  const name=url?postHandle(input.value):''
+  if(!manual&&(!edit||!saved)){
+   account.value=name?'@'+name:saved
+   account.setCustomValidity('')
+   note.textContent=name?'已從貼文網址帶入，請確認是你的帳號。':url?(saved?'網址未含帳號，已帶入上次的 IG，請確認。':'這個網址沒有帳號。可填入自己的 IG，之後會自動帶入。'):originalHint
+  }
+  if(!edit){
+   preview.replaceChildren()
+   form.classList.toggle('ig-ready',!!url)
+   if(url)timer=setTimeout(()=>{
+    if(form.isConnected&&form.closest('dialog').open)displayPost(preview,url,true)
+   },250)
+   form.dispatchEvent(new Event('coverchange'))
+  }else displayPost(preview,url,!!url&&!initial.pics?.length)
  }
  input.value=initial.post||''
  input.oninput=check
  check()
  if(!edit){
   const tabs=form.querySelectorAll('.source-tabs button')
+  const label=account.closest('label'),home=document.createComment('IG')
+  label.before(home)
   const mode=ig=>{
+   if(ig)section.append(label)
+   else home.after(label)
    tabs.forEach((button,i)=>button.setAttribute('aria-pressed',i===Number(ig)))
    section.hidden=input.disabled=!ig
    input.required=ig
-   form.querySelector('#pick strong').textContent=ig?'選擇封面照片':'選擇照片'
+   form.querySelector('#pick strong').textContent=ig?'另選封面照片（選填）':'選擇照片'
+   form.querySelector('#pick span').textContent=ig?'不另選時使用 IG 嵌入，地圖縮圖顯示 IG 圖示':'可拖曳至此，最多 6 張組圖'
    if(ig)input.focus()
-   else preview.replaceChildren()
-   if(ig)check()
+   check()
   }
   tabs[0].onclick=()=>mode(false)
   tabs[1].onclick=()=>mode(true)
@@ -106,7 +139,7 @@ function tile(row,open){
  b.innerHTML='<img loading="lazy" alt=""><strong></strong><small></small>'
  b.querySelector('img').src=row.thumb||row.img
  b.querySelector('strong').textContent=row.title
- b.querySelector('small').textContent=row.author+' · '+row.pics.length+' 張'+(row.post?' · IG':'')
+ b.querySelector('small').textContent=row.author+(row.pics.length?' · '+row.pics.length+' 張':'')+(row.post?' · IG':'')
  b.onclick=()=>open(row)
  return b
 }
@@ -132,7 +165,7 @@ function pages(container,params,receive){
 export function related(box,s,open,join,portfolio){
  if(!s.community)return
  box.innerHTML=`<div class="preview"></div><div class="works-header"><strong>同景點作品</strong><button type="button">＋ 我也拍過</button></div><div class="work-grid"></div>`
- displayPost(box.querySelector('.preview'),s.post)
+ if(!s.embedOnly)displayPost(box.querySelector('.preview'),s.post)
  box.querySelector('.works-header button').onclick=()=>join(s)
  if(s.photographer){
   const link=document.createElement('button')

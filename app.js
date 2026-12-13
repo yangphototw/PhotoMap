@@ -6,7 +6,7 @@ import './style.css'
 import {createIcons,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
 import {studio,createEditor} from './editor.js'
 import './polish.css'
-import {postMarkup,sharingFields,setupSharing,related,setupPortfolio,places,placeKey} from './exhibition.js'
+import {displayPost,postMarkup,sharingFields,setupSharing,related,setupPortfolio,places,placeKey} from './exhibition.js'
 import {igField,setupIG,credit,rememberIG} from './credit.js'
 import {profileKey,choices,selectChoice,resetChoices,initStorage,updateStorage,configureStorage} from './preferences.js'
 import {adjust,positionIcon,precise,headingText,placementOptions} from './position.js'
@@ -124,6 +124,11 @@ function detail(s,selected=0){
  <button id="copy">${icon('copy')}分享</button></div>
  <section id="related"></section><p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
  related($('#related'),s,row=>detail(row),row=>upload(null,L.latLng(row.lat,row.lng),row.title,false,placeKey(row)),portfolio)
+ if(s.embedOnly){
+  const hero=$('.hero')
+  hero.classList.add('ig-hero','preview')
+  displayPost(hero,s.post,true)
+ }
  $('.hero').dataset.spot=s.id
  $('.hero').dataset.version=s.version||0
  $('#viewPoint').onclick=()=>adjust(pos(s),s.heading,null)
@@ -154,7 +159,7 @@ function detail(s,selected=0){
   step(0)
  }
  let swiped=false
- $('.hero img').onclick=()=>{if(!swiped)$('.hero').classList.toggle('full');swiped=false}
+ if(!s.embedOnly)$('.hero img').onclick=()=>{if(!swiped)$('.hero').classList.toggle('full');swiped=false}
  $('#want').onclick=()=>{choose(s,choices[s.id]===1?0:1);modal.close()}
  $('#copy').onclick=async()=>{const url=location.href.split('#')[0].split('?')[0]+'?spot='+s.id;try{await navigator.clipboard.writeText(url);$('#copy').textContent='已複製'}catch{prompt('景點連結',url)}}
 }
@@ -200,12 +205,19 @@ function swipe(){
  if(!s){$('#review').onclick=()=>{if(confirm('清除目前已載入景點的想去與略過紀錄，重新開始？')){resetChoices(all().map(s=>s.id));historyStack=[];render()}};return}
  const card=$('#card')
  if(card)card.dataset.spot=s.id
+ if(s.embedOnly){
+  const stage=document.createElement('section')
+  stage.className='ig-slide preview'
+  displayPost(stage,s.post,true)
+  card.querySelectorAll('img').forEach(img=>img.remove())
+  card.prepend(stage)
+ }
  const under=$('.under')
  function move(x){if(under)under.style.transform=`scale(${.946+Math.min(1,Math.abs(x)/180)*.054})`;card.style.transform=`translateX(${x}px) rotate(${x/19}deg)`;const tag=card.lastChild;tag.textContent=x>0?'想去':'略過';tag.style.opacity=Math.min(Math.abs(x)/85,1);tag.style.color=x>0?'#78ffc9':'#ff9e86'}
  function vote(v){if(busy)return;busy=true;if(under)under.style.transition='transform .24s ease-out';card.style.transition='transform .24s cubic-bezier(.32,.02,.72,.42)';move(v*innerWidth);choose(s,v);setTimeout(()=>{busy=false;render()},240)}
  $('#skip').onclick=()=>vote(-1);$('#yes').onclick=()=>vote(1)
  let start,started
- card.onpointerdown=e=>{if(busy||!e.isPrimary||e.target.closest('a'))return;card.setPointerCapture(e.pointerId);start=e.clientX;started=performance.now();card.style.transition='none'}
+ card.onpointerdown=e=>{if(busy||!e.isPrimary||e.target.closest('a,button'))return;card.setPointerCapture(e.pointerId);start=e.clientX;started=performance.now();card.style.transition='none'}
  card.onpointermove=e=>{if(start!=null&&e.isPrimary)move(e.clientX-start)}
  card.onpointercancel=()=>{start=null;card.style.transition='transform .24s';move(0)}
  card.onpointerup=e=>{if(start==null||!e.isPrimary)return;const dx=e.clientX-start;start=null;if(Math.abs(dx)>68||(Math.abs(dx)>32&&Math.abs(dx)/(performance.now()-started)>.55))vote(Math.sign(dx));else{card.style.transition='.2s';move(0);if(Math.abs(dx)<6)detail(all().find(row=>row.id===s.id)||s)}}
@@ -256,8 +268,8 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
  <small>照片、座標、方向、署名與拍攝參數將公開。僅此瀏覽器可編輯。送達前請勿關閉頁面。</small>
  <div class="row submit"><button type="button" disabled class="primary" value="public">一鍵公開上傳</button></div></section></form>`)
  const form=$('#upload'),status=$('#status'),metadata=$('#metadata')
- const sharing=setupSharing(form,all(),{placeId,title:suggested})
  const instagram=setupIG(form)
+ const sharing=setupSharing(form,all(),{placeId,title:suggested})
  const mini=L.map('mini',{...placementOptions,scrollWheelZoom:false}).setView(p,12);base(mini)
  L.control.zoom({position:'topright',zoomInTitle:'放大',zoomOutTitle:'縮小'}).addTo(mini)
  const marker=L.marker(p,{icon:positionIcon(null),draggable:true,autoPan:false,autoPanOnFocus:false}).addTo(mini)
@@ -308,11 +320,21 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
  })
  $('#find').onclick=()=>lookup.run()
  $('#nextStep').onclick=()=>form.elements.namedItem('title').scrollIntoView({behavior:'smooth',block:'start'})
+ let processing=false
+ const updateCover=()=>{
+  const embedded=!first&&!!sharing().post
+  ready=!!(first||embedded)&&!processing
+  form.querySelector('[value=public]').disabled=!ready
+  if(!first&&!manual)status.textContent=embedded?'IG 貼文沒有 GPS，請搜尋地點或點地圖指定機位。':'選擇照片後自動讀取 GPS，也可以在地圖上點選位置。'
+ }
+ form.addEventListener('coverchange',updateCover)
  const editor=createEditor(form,(shot,count,loading)=>{
-  ready=!!shot&&!loading
-  form.querySelectorAll('.submit button').forEach(b=>b.disabled=!ready)
+  processing=loading
   metadata.hidden=!shot
-  if(!shot){first=null;return}
+  if(!shot){
+   if(first&&!angleEdited){heading=null;set(marker.getLatLng(),undefined,false)}
+   first=null;updateCover();return
+  }
   if(first!==shot&&!angleEdited){
    heading=shot.heading
    if(manual)set(marker.getLatLng(),undefined,false)
@@ -328,6 +350,7 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
    }
   }
   first=shot
+  updateCover()
   metadata.innerHTML=(count>1?'<small>組圖以第一張的定位與拍攝資訊為準</small>':'')+settings(first.camera)
   icons()
  })
@@ -343,10 +366,15 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
   }
   const title=form.elements.namedItem('title').value.trim()
   if(!ready||!title||sending)return
-  const img=editor.export()
-  if(!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
+  if(!first&&!manual&&!placeId){
+   status.textContent='請先搜尋地點，或在地圖上點選拍攝位置。'
+   $('#mini').scrollIntoView({block:'center',behavior:'smooth'})
+   return
+  }
+  const img=first?editor.export():null
+  if(first&&!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
   const {lat,lng}=marker.getLatLng().wrap()
-  const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,instagram:instagram(),note:form.note.value.trim(),camera:first.camera,author:form.nickname?.value.trim()||'我',time:Date.now()}
+  const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,instagram:instagram(),note:form.note.value.trim(),camera:first?.camera||null,author:form.nickname?.value.trim()||'我',time:Date.now()}
   ready=false
   send.disabled=true
   sending=true
@@ -487,7 +515,7 @@ function updateCardCredit(rows){
  const card=$('#card')
  const current=card&&rows.find(row=>row.id===card.dataset.spot)
  if(!current)return
- const text=card.querySelector('div')
+ const text=card.querySelector(':scope > div')
  text.querySelector('.ig-credit')?.remove()
  text.insertAdjacentHTML('beforeend',credit(current))
 }

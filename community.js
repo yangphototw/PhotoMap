@@ -24,6 +24,7 @@ const photoUrl=(fileId,drive=false)=>{
 function spot(row){
  if(!id.test(row.id))throw Error('投稿編號錯誤')
  const pics=row.photos?.map(p=>photoUrl(p.id,p.drive))||[photoUrl(row.id)]
+ if(!pics.length&&row.post)return {...row,community:true,embedOnly:true,img:'./ig-cover.svg',thumb:'./ig-cover.svg',pics:[],cameras:[]}
  const drive=row.photos?.[0]?.drive
  return {...row,thumb:drive?pics[0]+'?view=thumb':pics[0],card:drive?pics[0]+'?view=card':pics[0],community:true,img:pics[0],pics,cameras:row.photos?.map(p=>p.camera)||[row.camera]}
 }
@@ -62,7 +63,7 @@ export async function submit(s,changes,job,owner=profileKey()){
  if(s.portfolio===true&&!token)throw Object.assign(Error('請用原帳號登入後重試。'),{status:401})
  const {title,note,camera,lat,lng,heading,id,author}=s
  const editing=!!changes
- const files=editing?changes.files:(s.pics||[s.img])
+ const files=editing?changes.files:(s.pics||(s.img?[s.img]:[]))
  const cameras=editing?changes.cameras:(s.cameras||[camera])
  const form=new FormData()
  const key=keyFor(id,!editing)
