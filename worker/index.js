@@ -108,14 +108,24 @@ export async function store(env,item,photos,{hash,editing,version,order,cameras}
  return row
 }
 export default {
- async fetch(req,env){
+ async fetch(req,env,ctx){
   const headers={'Access-Control-Allow-Origin':site,'Access-Control-Allow-Methods':'GET,POST,OPTIONS',
    'Access-Control-Allow-Headers':'Content-Type','Cache-Control':'no-store','Vary':'Origin'}
   const reply=(object,status=200)=>Response.json(object,{headers,status})
   try{
    const path=new URL(req.url).pathname
    const library=env.LIBRARY?.get(env.LIBRARY.idFromName('public-v1'))
-   if(path==='/health')return reply({ready:library?!!env.DRIVE_OWNER:!!env.PHOTOS_TOKEN,clientId:config(env),storage:library?'drive':'github'})
+   if(path==='/health')return reply({ready:library?!!env.DRIVE_OWNER:!!env.PHOTOS_TOKEN,clientId:config(env),storage:library?'drive':'github',queue:!!library})
+   if(library&&path==='/events'){
+    check(req.headers.get('origin')===site&&req.headers.get('Upgrade')?.toLowerCase()==='websocket','來源不符',403)
+    return library.fetch(req)
+   }
+   if(library&&path==='/job'&&req.method==='GET'){
+    const job=new URL(req.url).searchParams.get('job')
+    check(job&&idPattern.test(job),'投稿編號無效')
+    const res=await library.fetch('https://internal/job?job='+job)
+    return reply(await res.json(),res.status)
+   }
    if(path==='/maps-link'&&req.method==='GET'){
     check(req.headers.get('origin')===site,'來源不符',403)
     const code=new URL(req.url).searchParams.get('code')
@@ -130,7 +140,7 @@ export default {
     await caches.default.put(key,response.clone())
     return response
    }
-   if(['/login','/logout','/preferences'].includes(path)){
+   if(['/login','/logout','/preferences','/monitor'].includes(path)){
     check(req.headers.get('origin')===site,'來源不符',403)
     return await preferences(req,env,path,headers)
    }
@@ -143,14 +153,30 @@ export default {
     const cached=await caches.default.match(cacheKey)
     if(cached)return cached
     const photo=await library.fetch('https://internal/photo?id='+id+'&view='+view)
-    if(photo.ok)await caches.default.put(cacheKey,photo.clone()).catch(()=>{})
+    if(photo.ok)ctx.waitUntil(caches.default.put(cacheKey,photo.clone()).catch(()=>{}))
     return photo
    }
    if(library&&path==='/spots'&&req.method==='GET'){
     const cursor=new URL(req.url).searchParams.get('before')||''
     check(/^\d{0,15}$/.test(cursor),'分頁無效')
-    const result=await library.fetch('https://internal/spots'+new URL(req.url).search)
-    return new Response(result.body,{status:result.status,headers:{...headers,'Content-Type':'application/json','Access-Control-Expose-Headers':'X-Next','X-Next':result.headers.get('X-Next')||''}})
+    const url=new URL(req.url)
+    const ids=url.searchParams.get('ids')?.split(',')||[],rev=url.searchParams.get('rev')?.split(',')||[]
+    const live=ids.length&&ids.length<=80&&ids.length===rev.length&&ids.every(id=>idPattern.test(id))&&rev.every(v=>/^\d{1,12}$/.test(v))&&[...url.searchParams.keys()].length===2
+    const key=live?new Request(url):null
+    if(key){
+     const cached=await caches.default.match(key)
+     if(cached)return cached
+    }
+    const result=await library.fetch('https://internal/spots'+url.search)
+    const response=new Response(result.body,{status:result.status,headers:{...headers,'Content-Type':'application/json','Access-Control-Expose-Headers':'X-Next','X-Next':result.headers.get('X-Next')||''}})
+    if(key&&response.ok){
+     const rows=await response.clone().json()
+     if(rows.length===ids.length&&rows.every(row=>String(row.version)===rev[ids.indexOf(row.id)])){
+      response.headers.set('Cache-Control','public, max-age=30')
+      ctx.waitUntil(caches.default.put(key,response.clone()).catch(()=>{}))
+     }
+    }
+    return response
    }
    if(path==='/spots'&&req.method==='GET'){
     const key=new Request(new URL('/spots',req.url))
@@ -186,14 +212,16 @@ export default {
    const item=record(input)
    const photos=[]
    for(const f of files)photos.push(jpeg(new Uint8Array(await f.arrayBuffer())))
-   check((await env.TOTAL.limit({key:'all'})).success,'目前投稿人數較多，請稍後再試',429)
+   const limiter=library&&input.job&&env.QUEUED?env.QUEUED:env.TOTAL
+   check((await limiter.limit({key:'all'})).success,'目前投稿人數較多，請稍後再試',429)
    if(library){
     const data=new FormData()
     const cameras=photos.map((_,i)=>cleanCamera(input.cameras?.[i]===undefined?item.camera:input.cameras[i]))
-    data.set('input',JSON.stringify({item,hash,editing,version:input.version,order:input.order,cameras}))
+    if(input.job!=null)check(typeof input.job==='string'&&idPattern.test(input.job),'排隊編號無效')
+    data.set('input',JSON.stringify({item,hash,editing,job:input.job,version:input.version,order:input.order,cameras}))
     for(const file of photos)data.append('photo',file,'photo.jpg')
-    const result=await library.fetch('https://internal/upload',{method:'POST',body:data})
-    return reply(await result.json(),result.ok?(editing?200:201):result.status)
+    const result=await library.fetch('https://internal/upload',{method:'POST',headers:{'X-Upload-Size':String(size)},body:data})
+    return reply(await result.json(),result.status===200?(editing?200:201):result.status)
    }
    return reply(await store(env,item,photos,{hash,editing,version:input.version,order:input.order,cameras:input.cameras}),editing?200:201)
   }catch(e){return reply({error:e.status?e.message:'無法完成投稿，請檢查照片或稍後重試'},e.status||500)}

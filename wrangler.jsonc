@@ -9,6 +9,7 @@
   "ratelimits": [
     {"name":"LOGINS","namespace_id":"1938523","simple":{"limit":15,"period":60}},
     {"name":"UPLOADS","namespace_id":"1938521","simple":{"limit":3,"period":60}},
+    {"name":"QUEUED","namespace_id":"1938524","simple":{"limit":120,"period":60}},
     {"name":"TOTAL","namespace_id":"1938522","simple":{"limit":12,"period":60}}
   ]
 }

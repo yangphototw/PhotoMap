@@ -30,9 +30,15 @@
 
 ### 正式站儲存管理
 
-網站使用 Cloudflare SQLite Durable Object（PhotoLibrary）保存景點、編輯驗證值、Drive 檔案對照與累計用量，依序處理上傳。照片上限 1,000,000,000,000 bytes，以 JPEG 位元組數計算，未預先占用 Drive。每 10,000 張分資料夾，請勿手動移動、替換或分享檔案。上傳中斷時已預扣的容量會保留，避免超額；請由管理員比對後處理。滿額或授權失效時無法新增照片。地圖與滑卡透過 Worker 取得 Drive 預覽圖，詳情讀取完整 JPEG。圖庫超過 200 筆時依地圖範圍、景點名稱或已選景點編號查詢，按需取得下一頁。
+網站使用 Cloudflare SQLite Durable Object（PhotoLibrary）保存景點、編輯驗證值、Drive 檔案對照與累計用量，背景排隊處理投稿。照片上限 1,000,000,000,000 bytes，以 JPEG 位元組數計算，未預先占用 Drive。每 10,000 張分資料夾，請勿手動移動、替換或分享檔案。上傳中斷時已預扣的容量會保留，避免超額；請由管理員比對後處理。滿額或授權失效時無法新增照片。地圖與滑卡透過 Worker 取得 Drive 預覽圖，詳情讀取完整 JPEG。圖庫超過 200 筆時依地圖範圍、景點名稱或已選景點編號查詢，按需取得下一頁。
 
 管理員用戶端只使用 drive.file。重新授權使用相同的 Google Cloud 專案及桌面用戶端，將下載的 JSON 置於 Windows 下載資料夾，設定環境變數 PHOTOMAP_OWNER 為管理帳戶信箱後執行 node worker/connect-drive.mjs，於本機瀏覽器開啟顯示的網址並授權。程式只向 Wrangler 傳送 DRIVE_OWNER，不要提交 JSON、權杖或工作階段資料。使用 npx wrangler deploy --keep-vars 發布。第一次啟用會從舊 GitHub index.json 匯入，背景逐筆複製 JPEG，不刪舊檔。啟用後以 SQLite 為準，請勿還原舊版 Worker 寫入 GitHub。
+
+### 多人投稿與監控
+
+前端以 IndexedDB 保留待送資料，伺服器回覆 202 後可關頁。每次投稿使用唯一編號，重送時查詢原進度。每個 IP 每分鐘最多 3 次，排隊版另設每分鐘 120 次的流量限制。圖庫最多暫存 120 筆、256 MiB，讀取上傳請求另有限制。繁忙時回覆 429，前端稍後重送。每批並行處理最多 4 個景點，暫時錯誤最多再試 4 次。只有整筆完成才更新景點並廣播版本，完成紀錄在後續排程中清理超過 7 天的項目。同景點有在途寫入或版本落後會回覆 409，使用者可從「上傳進度」比對並重編草稿。
+
+將指定管理員的 Google 驗證信箱去空白並轉小寫，以 SHA-256 十六進位摘要寫入 Worker Secret ADMIN_DIGEST。重新登入後從「管理紀錄 → 圖庫監控」查看統計。回源次數不包含快取命中，即時連線以分頁計算，失敗率只計已結案的排隊任務。node worker/simulation.mjs 測試模擬併發與權限，node worker/emulator.mjs 驗證本機 Workers 排程及 WebSocket，兩者均不寫入真實雲端硬碟。
 
 ### 舊 GitHub 照片庫維護步驟（不適用於 Drive 圖庫）
 

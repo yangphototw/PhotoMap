@@ -1,4 +1,5 @@
 // One SQLite-backed catalog for the public map. Drive IDs never come from clients.
+import {setup,stats,enqueue,drain,receipt,count} from './jobs.js'
 export const CAP=1_000_000_000_000
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const api='https://www.googleapis.com/drive/v3/files'
@@ -8,6 +9,7 @@ function requireOK(ok,message='雲端照片庫暫時無法使用',status=503){
 export class PhotoLibrary {
  constructor(ctx,env){
   this.storage=ctx.storage
+  this.ctx=ctx
   this.sql=ctx.storage.sql
   this.env=env
   this.tail=Promise.resolve()
@@ -18,6 +20,7 @@ export class PhotoLibrary {
   this.run('CREATE TABLE IF NOT EXISTS usage(bytes INTEGER, count INTEGER)')
   this.run('INSERT INTO usage SELECT 0,0 WHERE NOT EXISTS (SELECT 1 FROM usage)')
   this.run('CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT)')
+  setup(this)
  }
  run(q,...args){return this.sql.exec(q,...args).toArray()}
  one(q,...args){return this.run(q,...args)[0]}
@@ -33,6 +36,7 @@ export class PhotoLibrary {
   }
   const rows=await this.legacyRows()
   await this.storage.setAlarm(Date.now()+5000)
+  this.run("INSERT OR REPLACE INTO config VALUES('migrating','1')")
   this.storage.transactionSync(()=>{
    for(const row of rows.reverse()){
     requireOK(uuid.test(row.id))
@@ -64,12 +68,14 @@ export class PhotoLibrary {
   }
  }
  async alarm(){
+  await drain(this)
+  if(!this.one("SELECT v FROM config WHERE k='migrating'"))return
   // Copy the original GitHub library once. Leave source files intact for old URLs.
   await this.serial(async()=>{
    await this.init()
    const cursor=Number(this.one("SELECT v FROM config WHERE k='copied'")?.v||0)
    const entry=this.one('SELECT seq,data FROM spots WHERE seq>? ORDER BY seq LIMIT 1',cursor)
-   if(!entry)return
+   if(!entry){this.run("DELETE FROM config WHERE k='migrating'");return}
    const row=JSON.parse(entry.data)
    const photos=row.photos||[{id:row.id,camera:row.camera,size:row.size}]
    for(const photo of photos){
@@ -96,6 +102,10 @@ export class PhotoLibrary {
  get owner(){return JSON.parse(this.env.DRIVE_OWNER)}
  async token(){
   if(Date.now()<this.until)return this.access
+  if(!this.refreshing)this.refreshing=this.refreshToken().finally(()=>{this.refreshing=null})
+  return this.refreshing
+ }
+ async refreshToken(){
   const {client_id,client_secret,refresh_token}=this.owner
   const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret,refresh_token,grant_type:'refresh_token'})})
   requireOK(res.ok,'雲端硬碟連線失效，請通知管理員')
@@ -105,15 +115,19 @@ export class PhotoLibrary {
   return this.access=data.access_token
  }
  async drive(url,options={}){
-  const res=await fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+await this.token()}})
+  const res=await fetch(url,{signal:AbortSignal.timeout(25000),...options,headers:{...options.headers,Authorization:'Bearer '+await this.token()}})
   if(res.status===401)this.until=0
+  if(res.status===409&&options.method==='POST')throw Object.assign(Error('Drive conflict'),{driveConflict:true})
   requireOK(res.ok)
   return res
  }
- async upload(id,blob){
-  const {bytes,count}=this.one('SELECT * FROM usage')
-  requireOK(bytes+blob.size<=CAP,'拾景已達 1 TB 上限',507)
-  const n=Math.floor(count/10000)
+ async allocate(n){
+  const res=await this.drive(api+'/generateIds?space=drive&count='+n)
+  const {ids}=await res.json()
+  requireOK(ids?.length===n)
+  return ids
+ }
+ async folder(n){
   let folder=this.one('SELECT remote FROM folders WHERE n=?',n)?.remote
   if(!folder){
    const r=await this.drive(api+'?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
@@ -123,26 +137,40 @@ export class PhotoLibrary {
    requireOK(folder)
    this.run('INSERT INTO folders VALUES(?,?)',n,folder)
   }
-  // Reserve before the network request. An uncertain write still counts against the cap.
-  this.storage.transactionSync(()=>{
+  return folder
+ }
+ async upload(id,blob,reserved){
+  const {bytes,count}=this.one('SELECT * FROM usage')
+  requireOK(reserved||bytes+blob.size<=CAP,'拾景已達 1 TB 上限',507)
+  const n=reserved?.folder??Math.floor(count/10000)
+  if(!reserved)this.storage.transactionSync(()=>{
    this.run('INSERT INTO media VALUES(?,NULL,?,0)',id,blob.size)
    this.run('UPDATE usage SET bytes=bytes+?,count=count+1',blob.size)
   })
+  const folder=await this.serialFolder(n)
   const boundary='pm'+crypto.randomUUID()
-  const meta=JSON.stringify({name:id+'.jpg',parents:[folder],mimeType:'image/jpeg'})
+  const meta=JSON.stringify({id:reserved?.remote,name:id+'.jpg',parents:[folder],mimeType:'image/jpeg'})
   const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta+'\r\n--'+boundary+'\r\nContent-Type: image/jpeg\r\n\r\n',blob,'\r\n--'+boundary+'--\r\n'])
-  const res=await this.drive('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body})
+  const res=await this.drive('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body}).catch(e=>{
+   if(!e.driveConflict||!reserved)throw e
+   return this.drive(api+'/'+encodeURIComponent(reserved.remote)+'?fields=id,size')
+  })
   const remote=await res.json()
   requireOK(remote.id&&Number(remote.size)===blob.size)
   this.run('UPDATE media SET remote=? WHERE id=?',remote.id,id)
  }
- async save(input,files){
+ serialFolder(n){
+  this.folders??=new Map()
+  if(!this.folders.has(n))this.folders.set(n,this.folder(n).finally(()=>this.folders.delete(n)))
+  return this.folders.get(n)
+ }
+ prepare(input,files){
   const {item,hash,editing,version,order,cameras}=input
   const old=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.id)?.data||'null')
   if(editing)requireOK(old,'景點已不存在',404)
   if(old){
    requireOK(old.editHash===hash&&hash,'此瀏覽器沒有編輯權限',403)
-   if(!editing)return old
+   if(!editing)return {old}
    requireOK((old.version||0)===version,'已有更新，請重新整理後再編輯',409)
   }
   const album=old?(old.photos||[{id:old.id,camera:old.camera,size:old.size}]):[]
@@ -150,6 +178,12 @@ export class PhotoLibrary {
   requireOK(count>0&&count<=8,'每個景點最多 8 張照片',400)
   const indices=order??Array.from({length:count},(_,i)=>i)
   requireOK(Array.isArray(indices)&&indices.length===count&&new Set(indices).size===count&&indices.every(i=>Number.isInteger(i)&&i>=0&&i<count),'照片順序無效',400)
+  return {old,album,indices}
+ }
+ async save(input,files){
+  const {item,editing,cameras}=input
+  const {old,album,indices}=this.prepare(input,files)
+  if(old&&!editing)return old
   const added=files.reduce((sum,file)=>sum+file.size,0)
   requireOK(this.one('SELECT bytes FROM usage').bytes+added<=CAP,'拾景已達 1 TB 上限',507)
   const ids=[]
@@ -159,21 +193,41 @@ export class PhotoLibrary {
    ids.push(id)
    album.push({id,size:file.size,camera:cameras[i],drive:true})
   }
-  const photos=indices.map(i=>album[i])
-  const row={...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,updated:Date.now(),size:(old?.size||0)+added,camera:photos[0].camera,photos}
-  this.storage.transactionSync(()=>{
-   for(const id of ids)this.run('UPDATE media SET published=1 WHERE id=?',id)
-   this.run('INSERT INTO spots(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',item.id,JSON.stringify(row))
-  })
+  const row=this.storage.transactionSync(()=>this.commit(input,album,indices,added,ids))
+  this.notify(row)
   return row
  }
+ commit(input,album,indices,added,ids){
+  const {item,hash}=input
+  const old=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.id)?.data||'null')
+  const photos=indices.map(i=>album[i])
+  const row={...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,updated:Date.now(),size:(old?.size||0)+added,camera:photos[0].camera,photos}
+   for(const id of ids)this.run('UPDATE media SET published=1 WHERE id=?',id)
+   this.run('INSERT INTO spots(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',item.id,JSON.stringify(row))
+  return row
+ }
+ notify(row){
+  const text=JSON.stringify({id:row.id,version:row.version})
+  for(const ws of this.ctx.getWebSockets?.()||[])try{ws.send(text)}catch{}
+ }
+ webSocketMessage(ws){ws.close(1008,'Read only')}
+ webSocketClose(ws){ws.close()}
+ webSocketError(ws){ws.close()}
  async fetch(req){
   try{
    const u=new URL(req.url)
+   if(u.pathname==='/events'){
+    const [client,server]=Object.values(new WebSocketPair())
+    this.ctx.acceptWebSocket(server)
+    return new Response(null,{status:101,webSocket:client})
+   }
+   if(u.pathname==='/monitor')return Response.json(stats(this,CAP))
+   if(u.pathname==='/job')return receipt(this,u.searchParams.get('job'))
    if(u.pathname==='/photo'){
     const photo=this.one('SELECT remote FROM media WHERE id=? AND published=1',u.searchParams.get('id'))
     requireOK(photo?.remote,'找不到照片',404)
     const target=api+'/'+encodeURIComponent(photo.remote)
+    count(this,'mediaReads')
     const view=u.searchParams.get('view')
     if(view==='thumb'||view==='card'){
      try{
@@ -222,9 +276,20 @@ export class PhotoLibrary {
     return Response.json(page.slice(0,200).map(x=>JSON.parse(x.data)),{headers})
    }
    if(u.pathname==='/upload'){
+    const size=Number(req.headers.get('X-Upload-Size'))||0
+    this.ingress??=0
+    requireOK(this.ingress+size<=32*1024*1024+65536,'投稿繁忙，請稍後再試。',429)
+    this.ingress+=size
+    try{
     const form=await req.formData()
-    const row=await this.serial(async()=>{await this.init();return this.save(JSON.parse(form.get('input')),form.getAll('photo'))})
-    return Response.json(row)
+    const input=JSON.parse(form.get('input')),files=form.getAll('photo')
+    return await this.serial(async()=>{
+     await this.init()
+     if(input.job)return enqueue(this,input,files,CAP)
+     requireOK(!this.one('SELECT 1 FROM jobs WHERE spot=?',input.item.id),'這個景點正在更新，請稍後重試。',409)
+     return Response.json(await this.save(input,files))
+    })
+    }finally{this.ingress-=size}
    }
    return new Response(null,{status:404})
   }catch(e){return Response.json({error:e.status?e.message:'雲端照片庫暫時無法使用'},{status:e.status||503})}

@@ -18,9 +18,9 @@ export async function preferences(req,env,path,headers){
  if(!client)return done(error(503))
  if(req.method!=='POST'||!req.headers.get('Content-Type')?.startsWith('application/json'))return done(error(400))
  if(Number(req.headers.get('Content-Length'))>65536)return done(error(413))
- if(!['/login','/preferences','/logout'].includes(path))return done(error(404))
+ if(!['/login','/preferences','/logout','/monitor'].includes(path))return done(error(404))
  const body=await req.json()
- let user,secret,op
+ let user,secret,op,admin=false
  if(path==='/login'){
   if(!(await env.LOGINS.limit({key:req.headers.get('CF-Connecting-IP')||'unknown'})).success)return done(error(429))
   if(typeof body.credential!=='string'||body.credential.length>8192)return done(error(400))
@@ -31,9 +31,11 @@ export async function preferences(req,env,path,headers){
    })
    if(!payload.sub||(payload.azp&&payload.azp!==client))return done(error(401))
    user=await digest('photomap:v1:'+payload.sub)
+   admin=!!env.ADMIN_DIGEST&&payload.email_verified===true&&typeof payload.email==='string'&&
+    await digest(payload.email.trim().toLowerCase())===env.ADMIN_DIGEST.trim()
   }catch{return done(error(401))}
   secret=hex(crypto.getRandomValues(new Uint8Array(32)))
-  op={kind:'login',proof:await digest(body.credential)}
+  op={kind:'login',proof:await digest(body.credential),admin}
  }else{
   const match=/^Bearer ([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'')
   if(!match)return done(error(401))
@@ -43,7 +45,11 @@ export async function preferences(req,env,path,headers){
  op.key=await digest(secret)
  const stub=env.PREFERENCES.get(env.PREFERENCES.idFromName(user))
  const result=await stub.fetch('https://internal/',{method:'POST',body:JSON.stringify(op)})
- if(result.ok&&op.kind==='login')return done(Response.json({session:user+'.'+secret}))
+ if(result.ok&&op.kind==='login')return done(Response.json({session:user+'.'+secret,admin}))
+ if(result.ok&&op.kind==='monitor'){
+  if(!env.ADMIN_DIGEST)return done(error(403))
+  return done(await env.LIBRARY.get(env.LIBRARY.idFromName('public-v1')).fetch('https://internal/monitor'))
+ }
  return done(result)
 }
 
@@ -52,21 +58,26 @@ export class PrivateChoices{
  constructor(ctx){
   this.storage=ctx.storage
   this.sql=ctx.storage.sql
+  this.sql.exec('CREATE TABLE IF NOT EXISTS admins (key TEXT PRIMARY KEY)')
   this.sql.exec('CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, proof TEXT UNIQUE, expires INTEGER); CREATE TABLE IF NOT EXISTS choices (id TEXT PRIMARY KEY, value INTEGER, stamp INTEGER)')
  }
  async fetch(req){
-  const {kind,key,proof,changes}=await req.json()
+  const {kind,key,proof,changes,admin}=await req.json()
   const now=Date.now(),sql=this.sql
   if(kind==='login'){
    sql.exec('DELETE FROM sessions WHERE expires<=?',now)
+   sql.exec('DELETE FROM admins WHERE key NOT IN (SELECT key FROM sessions)')
    if(sql.exec('SELECT 1 FROM sessions WHERE proof=?',proof).toArray().length)return error(401)
    sql.exec('INSERT INTO sessions VALUES (?,?,?)',key,proof,now+30*86400000)
+   if(admin)sql.exec('INSERT INTO admins VALUES (?)',key)
    return Response.json({ok:true})
   }
   if(!sql.exec('SELECT 1 FROM sessions WHERE key=? AND expires>?',key,now).toArray().length)return error(401)
+  if(kind==='monitor')return sql.exec('SELECT 1 FROM admins WHERE key=?',key).toArray().length?Response.json({ok:true}):error(403)
   if(kind==='logout'){
    // Keep the proof until expiry so the same Google credential cannot be replayed.
    sql.exec('UPDATE sessions SET key=? WHERE key=?',crypto.randomUUID(),key)
+   sql.exec('DELETE FROM admins WHERE key=?',key)
    return Response.json({ok:true})
   }
   if(kind!=='preferences'||!Array.isArray(changes)||changes.length>300||

@@ -9,7 +9,8 @@ import './polish.css'
 import {choices,selectChoice,resetChoices,initStorage,updateStorage,configureStorage} from './preferences.js'
 import {adjust,positionIcon,precise,headingText,placementOptions} from './position.js'
 import {editAlbum,claim} from './album.js'
-import {connect,googleClient,endpoint,owned,recent,submit,editable} from './community.js'
+import {enqueue,initQueue,inQueue} from './outbox.js'
+import {connect,queueEnabled,googleClient,endpoint,owned,recent,submit,editable} from './community.js'
 import {cameraData,cameraFields,issueCamera} from './camera.js'
 
 function settings(camera){
@@ -39,7 +40,10 @@ modal.onclick=e=>{if(e.target===modal) {
 }}
 let shared=[],mine=[],filter=0,historyStack=[],busy=false
 let community=[],pending=new globalThis.Map(),sending=false
-const all=()=>[...mine,...community,...shared]
+const all=()=>{
+ const local=new Set(mine.map(s=>s.id))
+ return [...mine,...community.filter(s=>!local.has(s.id)),...shared]
+}
 const pos=s=>[s.lat,s.lng]
 const coords=s=>pos(s).map(x=>x.toFixed(5)).join(', ')
 const map=L.map('map',{zoomControl:false,zoomSnap:.25}).setView([25.1,121.65],10)
@@ -92,7 +96,13 @@ function render(){
  $('#mobileList').innerHTML=`${icon('layers')} 景點列表 <span>${items.length}</span>`
  icons()
 }
-async function commitAlbum(s,shots,changes){
+async function commitAlbum(s,shots,changes,previous){
+ if(inQueue(s.id))throw Error('景點正在上傳中')
+ if(queueEnabled&&!s.local){
+  await enqueue(s,changes,previous)
+  toast('已排隊，可在上傳進度查看狀態')
+  return null
+ }
  let row
  if(s.local){
   const pics=shots.map(x=>x.img),cameras=shots.map(x=>x.camera)
@@ -112,11 +122,14 @@ function detail(s,selected=0){
  const pics=s.pics||[s.img]
  dialog(`<div class="hero"><img src="${s.img}" alt="${safe(s.title)}">${pics.length>1?'<button id="prev">‹</button><button id="next">›</button>':''}</div>
  <div class="pad"><small>${s.local?'僅此裝置':'社群投稿'} ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${precise(s)}</p>
- ${editable(s)?`<div class="manage"><button id="editSpot">編輯景點</button>${pics.length<8?'<button id="appendPhotos">＋ 新增照片</button>':''}</div>`:s.community&&!s.editHash?'<button id="claim">舊投稿編輯授權</button>':''}
+ ${inQueue(s.id)?'<p>上傳處理中</p>':editable(s)?`<div class="manage"><button id="editSpot">編輯景點</button>${pics.length<8?'<button id="appendPhotos">＋ 新增照片</button>':''}</div>`:s.community&&!s.editHash?'<button id="claim">舊投稿編輯授權</button>':''}
  <button id="viewPoint">${icon('map-pin')}${s.local?'微調拍攝位置':'查看拍攝位置'}${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
  <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  ${s.local?`<button id="delete">${icon('trash-2')}刪除</button>`:`<button id="copy">${icon('copy')}分享</button>`}</div>
  <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:s.local?'<button id="publish">公開投稿 ↗</button>':`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
+ $('.hero').dataset.spot=s.id
+ $('.hero').dataset.version=s.version||0
+ if(s.local&&inQueue(s.id))for(const id of ['#viewPoint','#publish','#delete'])$(id).disabled=true
  $('#viewPoint').onclick=()=>adjust(pos(s),s.heading,s.local?async(point,angle)=>{
   const updated={...s,lat:point.lat,lng:point.lng,heading:angle}
   try{
@@ -132,6 +145,10 @@ function detail(s,selected=0){
  const step=d=>{
   i=(i+d+pics.length)%pics.length
   $('.hero img').src=pics[i]
+  if(s.community&&!navigator.connection?.saveData){
+   const preload=new Image()
+   preload.fetchPriority='low';preload.src=pics[(i+1)%pics.length]
+  }
   const camera=s.cameras?.[i]??(i===0?s.camera:null)
   $('#details').innerHTML=camera?settings(camera):''
   if(camera)icons()
@@ -184,7 +201,7 @@ function swipe(){
  }
  const left=all().filter(s=>!choices[s.id]),s=left[0]
  deck.innerHTML=`<div class="progress">還有 ${left.length}${nextPage?'+':''} 個景點 <button id="saved">♥ 想去 ${Object.values(choices).filter(value=>value===1).length}</button></div>
- ${s?`<div class="stack">${left[1]?`<div class="under"><img src="${left[1].card||left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
+ ${s?`<div class="stack">${left[1]?`<div class="under"><img fetchpriority="low" src="${left[1].card||left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
  <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
  $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
  $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();selectChoice(id,v);render()}
@@ -362,6 +379,12 @@ async function publish(s){
   if(s.pics?.length>1){alert('請等待上傳服務恢復後再公開相簿。');return}
   return legacy(s)
  }
+ if(queueEnabled){
+  if(modal.open)modal.close()
+  try{await enqueue(s);toast('已排隊，可在上傳進度查看狀態')}
+  catch(err){toast('已保留本機照片。'+err.message)}
+  return
+ }
  if(sending)return
  sending=true
  dialog('<div class="pad"><h2>上傳中…</h2><p>照片已儲存在本機，請稍候。</p></div>')
@@ -461,7 +484,8 @@ async function refreshCommunity(more=false,force=false){
   if(controller!==current||current.signal.aborted)return
   const firstLarge=!large&&!!result.next
   if(firstLarge)large=true
-  const rows=result.rows
+  const currentRows=new globalThis.Map(community.map(row=>[row.id,row]))
+  const rows=result.rows.map(row=>currentRows.get(row.id)?.version>row.version?currentRows.get(row.id):row)
   const previous=nextPage
   scope=key;nextPage=result.next
   if(more){
@@ -477,9 +501,13 @@ async function refreshCommunity(more=false,force=false){
    }
   }
   if(previous!==nextPage||JSON.stringify(rows)!==JSON.stringify(community)){
+   if(!deck.hidden&&$('#card')){
+    const order=new globalThis.Map(community.map((s,i)=>[s.id,i]))
+    rows.sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity))
+   }
    const initial=community.length===0&&!large
    community=rows
-   render()
+   if(deck.hidden||!$('#card'))render()
    if((initial||firstLarge)&&!selectedPoint&&!modal.open&&deck.hidden&&map.getZoom()<=11)fit()
    if(firstLarge)scheduleMap()
    if(filter&&large&&force&&!more&&deck.hidden&&!modal.open)fit()
@@ -487,6 +515,89 @@ async function refreshCommunity(more=false,force=false){
  }catch{if(controller===current)toast('社群照片暫時無法更新')}
  finally{clearTimeout(timeout);if(controller===current)loading=false}
 }
+async function published(row,e){
+ if(!e.changes){
+  try{await save(e.s,true)}catch{mine=mine.filter(x=>x.id!==row.id)}
+ }
+ pending.set(row.id,{row,until:Date.now()+60000})
+ mergeLive([row],true)
+ toast('已公開「'+row.title+'」')
+}
+async function restoreDraft(e){
+ const latest=(await recent({ids:e.s.id})).rows[0]
+ if(!latest||!editable(latest))throw Error('無法讀取新版或缺少編輯權限。')
+ const summary=s=>[s.title,s.author,s.note,precise(s),headingText(s.heading)].filter(Boolean).map(safe).join('<br>')
+ dialog(`<div class="pad"><h2>比對景點版本</h2><h3>目前公開版本</h3><p>${summary(latest)}</p>
+ <h3>你的草稿</h3><p>${summary(e.s)}</p>
+ <button class="primary" id="resumeDraft">以新版為基礎編輯草稿</button></div>`)
+ $('#resumeDraft').onclick=()=>editAlbum(latest,dialog,detail,(s,shots,c)=>commitAlbum(s,shots,c,e),false,e)
+}
+function mergeLive(rows,own=false){
+ let changed=false
+ for(const row of rows){
+  const i=community.findIndex(s=>s.id===row.id)
+  if(i>=0&&community[i].version>row.version)continue
+  const hero=$('#modal .hero'),form=$('#album')
+  if(modal.open&&hero?.dataset.spot===row.id&&(own||Number(hero.dataset.version)<row.version)){
+   if(!$('#reloadSpot'))hero.insertAdjacentHTML('afterend','<button id="reloadSpot">景點已更新，查看新版</button>')
+   $('#reloadSpot').onclick=()=>detail(row)
+  }
+  if(modal.open&&form?.dataset.spot===row.id&&Number(form.dataset.version)<row.version){
+   $('#revision').hidden=false
+   $('#revision').textContent='已有新版，送出時會保留你的草稿供比對。'
+  }
+  if(i>=0)community[i]=row
+  else{
+   if(large&&!own&&deck.hidden){
+    const scope=scopeParams()
+    if(scope.ids&&!scope.ids.includes(row.id)||scope.bounds&&!map.getBounds().pad(.15).contains(pos(row)))continue
+    if(scope.q&&![row.title,row.author].join(' ').replaceAll('臺','台').toLowerCase().includes(scope.q.replaceAll('臺','台').toLowerCase()))continue
+   }
+   if(deck.hidden)community.unshift(row)
+   else community.push(row)
+  }
+  changed=true
+ }
+ if(changed&&(deck.hidden||!$('#card')))render()
+}
+let socket,retry=0,reconnectTimer,flushTimer
+const notices=new globalThis.Map()
+async function flushEvents(){
+ const batch=[...notices].slice(0,80)
+ for(const [id] of batch)notices.delete(id)
+ if(!batch.length)return
+ try{
+  const {rows}=await recent({ids:batch.map(x=>x[0]).join(','),rev:batch.map(x=>x[1]).join(',')})
+  mergeLive(rows)
+ }catch{refreshCommunity()}
+ if(notices.size)scheduleFlush()
+}
+function scheduleFlush(){
+ if(!flushTimer)flushTimer=setTimeout(()=>{flushTimer=null;flushEvents()},550+Math.random()*950)
+}
+function startUpdates(){
+ if(socket||!endpoint||!queueEnabled||document.hidden||!navigator.onLine)return
+ clearTimeout(reconnectTimer)
+ const ws=socket=new WebSocket(endpoint.replace(/^http/,'ws')+'/events')
+ ws.onopen=()=>{if(retry)refreshCommunity();retry=0}
+ ws.onmessage=({data})=>{
+  const {id,version}=JSON.parse(data)
+  notices.set(id,version);scheduleFlush()
+ }
+ ws.onclose=()=>{
+  if(ws!==socket)return
+  socket=null
+  reconnectTimer=setTimeout(startUpdates,Math.min(60000,1500*2**Math.min(6,retry++))+Math.random()*3000)
+ }
+}
+function stopUpdates(){
+ clearTimeout(reconnectTimer)
+ socket?.close();socket=null
+}
+document.addEventListener('visibilitychange',()=>document.hidden?stopUpdates():startUpdates())
+window.addEventListener('online',startUpdates)
+window.addEventListener('pagehide',stopUpdates)
+window.addEventListener('pageshow',startUpdates)
 async function init(){
  initStorage(reset=>{if(reset){historyStack=[];if(modal.open)modal.close()}render()},all)
  try{mine=await new Promise((resolve,reject)=>{db.then(d=>{const r=d.transaction('spots').objectStore('spots').getAll();r.onsuccess=()=>resolve(r.result.sort((a,b)=>b.time-a.time));r.onerror=reject},reject)})}catch{toast('無法讀取本機儲存空間')}
@@ -494,6 +605,7 @@ async function init(){
  async function reconnect(){
   await connect()
   configureStorage(endpoint,googleClient)
+  if(queueEnabled&&endpoint){await initQueue(published,restoreDraft);startUpdates()}
   await refreshCommunity()
  }
  window.addEventListener('online',()=>{last=0;sync();if(!endpoint||!googleClient)reconnect();else refreshCommunity()})

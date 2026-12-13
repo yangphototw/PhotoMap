@@ -16,12 +16,20 @@ export async function claim(s,dialog){
  }
 }
 
-export function editAlbum(s,dialog,show,commit,addNow){
+export function editAlbum(s,dialog,show,commit,addNow,draft){
  const shots=(s.pics||[s.img]).map((img,i)=>({img,original:i,camera:s.cameras?.[i]??(i===0?s.camera:null)}))
  const prior=shots.length
- let selected=0,point={lat:s.lat,lng:s.lng},heading=s.heading,busy=false
+ const fields=draft?.s||s
+ if(draft){
+  const {order,files,cameras}=draft.changes
+  const before=fields.photos||[{id:s.id}]
+  const current=s.photos||[{id:s.id}]
+  const restored=order.map(i=>i<before.length?shots[current.findIndex(photo=>photo.id===before[i].id)]:{img:files[i-before.length],camera:cameras[i-before.length]}).filter(Boolean)
+  shots.splice(0,prior,...restored,...shots.filter(x=>!restored.includes(x)))
+ }
+ let selected=0,point={lat:fields.lat,lng:fields.lng},heading=fields.heading,busy=false
  dialog(`<form id="album" class="pad">
- <h2>編輯景點</h2>
+ <h2>編輯景點</h2><p id="revision" hidden></p>
  <div class="row"><strong id="photoCount"></strong><button type="button" id="addPictures">＋ 新增照片</button></div>
  <input type="file" accept="image/*" multiple hidden id="albumFiles">
  <div class="albumGrid"></div>
@@ -36,9 +44,15 @@ export function editAlbum(s,dialog,show,commit,addNow){
  </form>`)
  const form=document.querySelector('#album'),$=sel=>form.querySelector(sel)
  const input=$('#albumFiles'),status=$('output'),save=$('#saveAlbum')
- form.elements.namedItem('title').value=s.title
- form.elements.namedItem('author').value=['我','匿名攝影師'].includes(s.author)?'':s.author
- form.elements.namedItem('note').value=s.note||''
+ form.dataset.spot=s.id
+ form.dataset.version=s.version||0
+ if(draft){
+  $('#revision').hidden=false
+  $('#revision').textContent='已帶入草稿並保留新版照片。請確認文字、位置及排序。超過 8 張時，請先取消部分新增照片。'
+ }
+ form.elements.namedItem('title').value=fields.title
+ form.elements.namedItem('author').value=['我','匿名攝影師'].includes(fields.author)?'':fields.author
+ form.elements.namedItem('note').value=fields.note||''
  function refresh(){
   $('#pointSummary').textContent=precise(point)+'　'+headingText(heading)
   $('#photoCount').textContent=`照片　${shots.length} / 8`
@@ -64,7 +78,7 @@ export function editAlbum(s,dialog,show,commit,addNow){
   $('#right').disabled=selected===shots.length-1||busy
   $('#unadd').hidden=shots[selected].original!=null
   $('#unadd').disabled=busy
-  save.disabled=busy
+  save.disabled=busy||shots.length>8
  }
  function move(to){
   const [item]=shots.splice(selected,1)
@@ -94,7 +108,7 @@ export function editAlbum(s,dialog,show,commit,addNow){
  }
  form.onsubmit=async e=>{
   e.preventDefault()
-  if(busy)return
+  if(busy||shots.length>8)return
   const title=form.elements.namedItem('title').value.trim()
   if(!title){status.textContent='請輸入景點名稱';return}
   const author=form.elements.namedItem('author').value.trim()||(s.local?'我':'匿名攝影師')
@@ -106,7 +120,10 @@ export function editAlbum(s,dialog,show,commit,addNow){
   status.textContent='正在儲存…'
   try{
    const row=await commit(updated,shots,{files:added.map(x=>x.img),cameras:added.map(x=>x.camera),order})
-   if(form.isConnected&&form.closest('dialog').open)show(row,selected)
+   if(form.isConnected&&form.closest('dialog').open){
+    if(row)show(row,selected)
+    else form.closest('dialog').close()
+   }
   }catch(err){
    busy=false
    for(const el of form.elements)el.disabled=false

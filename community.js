@@ -1,6 +1,6 @@
 const repo='yangphototw/PhotoMap-Photos'
 const id=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
-export let endpoint='',googleClient=''
+export let endpoint='',googleClient='',queueEnabled=false
 export const owned=new Set()
 try{for(const id of JSON.parse(localStorage.getItem('published')||'[]'))owned.add(id)}catch{}
 export async function connect(){
@@ -11,6 +11,7 @@ export async function connect(){
   const status=await fetch(url+'/health',{signal:AbortSignal.timeout(6000)})
   const data=await status.json()
   if(data.ready)endpoint=url
+  queueEnabled=!!data.queue
   googleClient=data.clientId||''
  }catch{}
 }
@@ -53,7 +54,7 @@ export async function recent(params={},signal){
  }))
  return {rows,next}
 }
-export async function submit(s,changes){
+export async function submit(s,changes,job){
  const {title,note,camera,lat,lng,heading,id,author}=s
  const editing=!!changes
  const files=editing?changes.files:(s.pics||[s.img])
@@ -63,19 +64,26 @@ export async function submit(s,changes){
  if(!key)throw Error('此裝置沒有編輯權限')
  form.append('key',key)
  form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,author:author==='我'?'':author,
-  edit:editing,version:s.version||0,cameras,order:changes?.order}))
+  edit:editing,version:s.version||0,cameras,order:changes?.order,job}))
  for(const img of files){
   const photo=await (await fetch(img)).blob()
   if(photo.size>2097152)throw Error('照片超過 2 MB，請縮小後再試')
   form.append('photo',photo,'upload.jpg')
  }
  const response=await fetch(endpoint+'/upload',{method:'POST',body:form,signal:AbortSignal.timeout(90000)})
+ return publication(response,id)
+}
+export async function checkJob(job,id){
+ return publication(await fetch(endpoint+'/job?job='+job,{cache:'no-store',signal:AbortSignal.timeout(10000)}),id)
+}
+async function publication(response,id){
  const data=await response.json()
- if(!response.ok)throw Error(data.error||'上傳失敗，請稍後重試')
+ if(!response.ok)throw Object.assign(Error(data.error||'上傳失敗，請稍後重試'),{status:response.status})
+ if(response.status===202)return null
+ if(data.id!==id)throw Error('景點編號不符')
  const published=spot(data)
  published.verified=published.editHash===await deviceHash(id)
  owned.add(id)
  try{localStorage.setItem('published',JSON.stringify([...owned]))}catch{}
- const pics=editing?changes.order.map(i=>[...s.pics,...files][i]):files
- return {...published,img:pics[0],pics}
+ return published
 }

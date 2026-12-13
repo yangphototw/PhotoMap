@@ -85,6 +85,64 @@ test.beforeAll(async({browser})=>{
  await page.close()
 })
 // Synthetic little-endian TIFF APP1 with two IFD pointers and rational GPS components.
+test('queued upload survives reload, live conflict keeps draft and both additions',async({page})=>{
+ const url='https://photomap-uploads.test.workers.dev'
+ const headers={'Access-Control-Allow-Origin':testUrl}
+ let socket,item,done=false,revision
+ await page.routeWebSocket(url.replace('https','wss')+'/events',ws=>{socket=ws})
+ await page.route('**/uploads.json',r=>r.fulfill({json:{url}}))
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
+ await page.route('https://raw.githubusercontent.com/**',r=>r.fulfill({body:taggedJpeg(),contentType:'image/jpeg'}))
+ await page.route(url+'/health',r=>r.fulfill({headers,json:{ready:true,queue:true}}))
+ await page.route(url+'/spots**',r=>r.fulfill({headers,json:done?[item]:[]}))
+ await page.route(url+'/job**',r=>r.fulfill({headers,status:done?200:202,json:done?item:{}}))
+ await page.route(url+'/upload',async r=>{
+  const req=r.request()
+  const form=await new Request(req.url(),{method:'POST',headers:req.headers(),body:req.postDataBuffer()}).formData()
+  const input=JSON.parse(form.get('spot'))
+  if(!item){
+   const {createHash}=await import('node:crypto')
+   item={...input,editHash:createHash('sha256').update(form.get('key')).digest('hex'),version:1,photos:[{id:input.id}]}
+   return r.fulfill({headers,status:202,json:{job:input.job}})
+  }
+  if(input.version!==item.version)return r.fulfill({headers,status:409,json:{error:'conflict'}})
+  revision=input
+  return r.fulfill({headers,json:{...item,title:input.title,version:3}})
+ })
+ await page.goto('/')
+ await page.click('#add')
+ const file={name:'draft.jpg',mimeType:'image/jpeg',buffer:taggedJpeg()}
+ await page.setInputFiles('#modal input[type=file]',file)
+ await page.fill('[name=title]','海邊')
+ await page.click('[value=public]')
+ await page.click('#progressPill')
+ await expect(page.locator('#transfers')).toContainText('已送達')
+ socket=null
+ await page.reload()
+ await expect(page.locator('#progressPill')).toBeVisible()
+ done=true
+ await expect(page.locator('#progressPill')).toBeHidden({timeout:9000})
+ await expect(page.locator('article')).toHaveCount(1)
+ await page.click('.info')
+ await page.click('#editSpot')
+ await page.fill('#album [name=title]','海邊草稿')
+ await page.setInputFiles('#albumFiles',file)
+ await expect(page.locator('#photoCount')).toContainText('2 / 8')
+ item={...item,version:2,title:'海邊更新',photos:[...item.photos,{id:crypto.randomUUID()}]}
+ socket.send(JSON.stringify({id:item.id,version:2}))
+ await expect(page.locator('#revision')).toContainText('已有新版')
+ await page.click('#saveAlbum')
+ await page.click('#progressPill')
+ await page.getByText('比對最新版本').click()
+ await expect(page.locator('#modal')).toContainText('海邊更新')
+ await page.click('#resumeDraft')
+ await expect(page.locator('#album [name=title]')).toHaveValue('海邊草稿')
+ await expect(page.locator('#photoCount')).toContainText('3 / 8')
+ await page.click('#saveAlbum')
+ await expect.poll(()=>revision?.order).toEqual([0,2,1])
+ await expect(page.locator('#progressPill')).toBeHidden()
+})
+
 function taggedJpeg(){
  const jpg=fixtures[0].buffer
  const t=Buffer.alloc(218)

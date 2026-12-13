@@ -11,6 +11,28 @@ const fallback=document.querySelector('#loginFallback')
 const panel=document.querySelector('#account')
 const banner=document.querySelector('#reminder')
 const $=s=>panel.querySelector(s)
+function hideMonitor(){
+ $('#monitorStats').hidden=true
+ $('#monitorStats').textContent=''
+}
+panel.addEventListener('close',hideMonitor)
+$('#monitor').onclick=async()=>{
+ const session=state.session,box=$('#monitorStats')
+ box.hidden=false;box.textContent='讀取中…'
+ try{
+  const m=await request('/monitor',{},session)
+  if(session!==state.session||box.hidden)return
+  const {completed=0,failed=0,retries=0,mediaReads=0}=m
+  const rate=failed?100*failed/(completed+failed):0
+  box.textContent=[
+   '容量（含預留） '+(m.bytes/1e9).toFixed(3)+' / '+m.cap/1e9+' GB · '+m.files+' 張',
+   '即時連線 '+m.viewers+' · 圖片回源 '+mediaReads+' 次',
+   '排隊中 '+Math.max(0,m.waiting-m.active)+' · 處理中 '+m.active+' · 暫存 '+(m.staged/1e6).toFixed(1)+' MB',
+   '累計完成 '+completed+' · 重試 '+retries+' · 失敗 '+failed+'（'+rate.toFixed(1)+'%）',
+   new Date().toLocaleTimeString('zh-TW')+' 更新 · 再點一次重新整理'
+  ].join('\n')
+ }catch{box.textContent='無法取得監控資料，請確認管理員登入狀態。'}
+}
 const empty=()=>({rows:{},session:'',expired:false,prompted:false})
 let durable=true,working=false,problem=false,url='',client='',changed=()=>{},known=()=>[],timer
 function load(){
@@ -71,6 +93,8 @@ export function updateStorage(){
  $('#signIn').hidden=!!state.session&&!state.expired
  $('#syncNow').hidden=!state.session||state.expired
  $('#signOut').hidden=!state.session
+ $('#monitor').hidden=!state.session||!state.admin||state.expired
+ if($('#monitor').hidden)hideMonitor()
  $('#syncNow').disabled=working
  $('#signOut').disabled=working
  $('#export').disabled=!entries.length
@@ -144,13 +168,13 @@ async function login({credential}){
  }
  $('#accountError').textContent=''
  try{
-  const {session}=await request('/login',{credential})
+  const {session,admin=false}=await request('/login',{credential})
   if(state.session&&state.session.split('.')[0]!==session.split('.')[0]){
    await request('/logout',{},session).catch(()=>{})
    failed('請使用原帳號，或先登出並清除此裝置的同步紀錄。')
    return
   }
-  state.session=session;state.expired=false;state.prompted=true
+  state.admin=admin;state.session=session;state.expired=false;state.prompted=true
   banner.hidden=true;persist();changed(true);await sync()
  }catch{failed('登入未完成，請重試。本機選擇仍會保留。')}
 }

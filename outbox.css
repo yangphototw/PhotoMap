@@ -1,0 +1,7 @@
+#progressPill{position:fixed;right:14px;top:calc(var(--bar) + 9px);z-index:1800;padding:10px 16px;border-radius:24px;color:white;background:#232327;box-shadow:0 3px 12px #0002;font-size:13px}
+#progressPill[hidden]{display:none}
+#transfers section>div,#monitorStats{border-top:1px solid #1112;margin-top:14px;padding-top:14px;overflow-wrap:anywhere}
+#transfers p,#monitorStats{font-size:14px;line-height:1.7;color:#58585e;white-space:pre-line}
+#transfers section button,#monitor{background:#f4f4f6;font-size:13px;margin:5px 6px 5px 0}
+#transfers .close{font-size:24px}
+@media(max-width:760px){#progressPill{top:auto;bottom:calc(10px + env(safe-area-inset-bottom));right:auto;left:12px;padding:9px 11px;font-size:12px}}
