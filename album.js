@@ -1,3 +1,4 @@
+import {igField,setupIG} from './credit.js'
 import {albumPhoto} from './editor.js'
 import {adjust,precise,headingText} from './position.js'
 import {deviceHash} from './community.js'
@@ -36,6 +37,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft){
  <div class="albumActions"><button type="button" id="cover">設為封面</button><button type="button" id="left">往前移</button><button type="button" id="right">往後移</button><button type="button" id="unadd">取消加入</button></div>
  <label>景點名稱<input name="title" required maxlength="60"></label>
  <label>署名<input name="author" maxlength="24" placeholder="匿名攝影師"></label>
+ ${igField}
  <label>拍攝心得<textarea name="note" rows="3" maxlength="240"></textarea></label>
  <button type="button" id="changeLocation">微調位置與方向</button><small id="pointSummary"></small>
  <small>儲存會同步更新公開景點，送達前請勿關頁。</small>
@@ -50,6 +52,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft){
   $('#revision').hidden=false
   $('#revision').textContent='已帶入草稿並保留新版照片。請確認文字、位置及排序。超過 8 張時，請先取消部分新增照片。'
  }
+ const instagram=setupIG(form,fields.instagram||'')
  form.elements.namedItem('title').value=fields.title
  form.elements.namedItem('author').value=['我','匿名攝影師'].includes(fields.author)?'':fields.author
  form.elements.namedItem('note').value=fields.note||''
@@ -112,7 +115,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft){
   const title=form.elements.namedItem('title').value.trim()
   if(!title){status.textContent='請輸入景點名稱';return}
   const author=form.elements.namedItem('author').value.trim()||'匿名攝影師'
-  const updated={...s,title,author,note:form.elements.namedItem('note').value.trim(),heading,lat:point.lat,lng:point.lng}
+  const updated={...s,title,author,instagram:instagram(),note:form.elements.namedItem('note').value.trim(),heading,lat:point.lat,lng:point.lng}
   const added=shots.filter(x=>x.original==null)
   const order=shots.map(x=>x.original??prior+added.indexOf(x))
   busy=true

@@ -131,6 +131,10 @@ export function locationSearch(input,anchor,map,pick,local=()=>[]){
   cancel()
   if(!text){display([],'請輸入地址、地標、座標或 Google 地圖連結。');return}
   const here=local()
+  if(anchor.id==='search'&&text.startsWith('@')){
+   display(here,here.length?'攝影師的景點':'目前找不到符合的攝影師')
+   return
+  }
   const center=map.getCenter()
   const key=[text,center.lat.toFixed(2),center.lng.toFixed(2)].join('|')
   const controller=request=new AbortController()

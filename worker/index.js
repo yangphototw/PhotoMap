@@ -1,3 +1,4 @@
+import {handle,invalidIG} from '../instagram.js'
 import {config,preferences} from './preferences.js'
 export {PrivateChoices} from './preferences.js'
 export {PhotoLibrary} from './library.js'
@@ -29,7 +30,9 @@ export function record(input){
  check(title,'請填寫景點名稱')
  const heading=input.heading??null
  check(heading===null||(Number.isInteger(heading)&&heading>=0&&heading<360),'拍攝方向無效')
- return {id,title,heading,note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
+ const instagram=handle(input.instagram??'')
+ check(instagram!==null,invalidIG)
+ return {id,title,heading,...(input.instagram===undefined?{}:{instagram}),note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
   author:cleanText(input.author||'',24)||'匿名攝影師',camera:cleanCamera(input.camera),time:Date.now()}
 }
 // Accept a single baseline JPEG scan from canvas. Strip APP and comment segments.
@@ -97,7 +100,7 @@ export async function store(env,item,photos,{hash,editing,version,order,cameras}
   treeEntries.push({path:'photos/'+fileId+'.jpg',mode:'100644',type:'blob',sha:blob.sha})
  }
  const sorted=indices.map(i=>album[i])
- const row={...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,
+ const row={instagram:old?.instagram||'',...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,
   updated:Date.now(),size:(old?.size||0)+added,camera:sorted[0].camera,photos:sorted}
  const content=JSON.stringify([row,...list.filter(x=>x.id!==item.id)])
  check(new TextEncoder().encode(content).length<950000,'景點清單已滿，請聯絡管理員',507)

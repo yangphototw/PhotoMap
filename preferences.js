@@ -47,6 +47,7 @@ function load(){
  }catch{durable=false;return empty()}
 }
 let state=load()
+export const profileKey=()=> 'photomap.instagram.'+(state.session?.split('.')[0]||'guest')
 export const choices={}
 function rebuild(){
  for(const id of Object.keys(choices))delete choices[id]

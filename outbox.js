@@ -1,3 +1,4 @@
+import {profileKey} from './preferences.js'
 import {submit,checkJob,endpoint} from './community.js'
 import './outbox.css'
 
@@ -49,7 +50,7 @@ async function forget(e){
 }
 export async function enqueue(s,changes,previous){
  if(inQueue(s.id))throw Error('這個景點已經在排隊。')
- const e={job:crypto.randomUUID(),s,changes,attempts:0}
+ const e={profile:previous?.profile||profileKey(),job:crypto.randomUUID(),s,changes,attempts:0}
  if(!navigator.onLine)throw Error('目前離線，請保持此頁開啟，連線後再送出。')
  entries.set(e.job,e)
  if(previous)await forget(previous)
