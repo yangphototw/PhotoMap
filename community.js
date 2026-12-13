@@ -1,14 +1,17 @@
 const repo='yangphototw/PhotoMap-Photos'
 const id=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
-export let endpoint=''
-export const owned=new Set(JSON.parse(localStorage.getItem('published')||'[]'))
+export let endpoint='',googleClient=''
+export const owned=new Set()
+try{for(const id of JSON.parse(localStorage.getItem('published')||'[]'))owned.add(id)}catch{}
 export async function connect(){
  try{
   const r=await fetch('./uploads.json',{cache:'no-store'})
   const {url}=await r.json()
   if(!/^https:\/\/photomap-uploads\.[a-z0-9-]+\.workers\.dev$/.test(url))return
   const status=await fetch(url+'/health',{signal:AbortSignal.timeout(6000)})
-  if((await status.json()).ready)endpoint=url
+  const data=await status.json()
+  if(data.ready)endpoint=url
+  googleClient=data.clientId||''
  }catch{}
 }
 const photoUrl=fileId=>{
@@ -22,7 +25,8 @@ function spot(row){
 }
 function keyFor(spotId,create=false){
  const name='edit:'+spotId
- let key=localStorage.getItem(name)
+ let key
+ try{key=localStorage.getItem(name)}catch{if(create)throw Error('請開啟瀏覽器儲存空間以保留編輯權限')}
  if(!key&&create){
   key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
   localStorage.setItem(name,key)

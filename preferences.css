@@ -1,0 +1,24 @@
+.headActions{display:flex;align-items:center;gap:12px}
+#storage{font-size:13px;font-weight:500;color:#55555b;background:#f4f4f6;border-radius:25px;padding:10px 13px}
+#storage svg{width:17px;height:17px}
+#storage[data-state=ok]{color:#126a4b;background:#e9f6ef}
+#storage[data-state=alert]{color:#9f4912;background:#fff2df}
+#account{max-width:420px;width:92vw}
+#account .pad{padding:26px}
+#account h2{margin:6px 0 12px}
+#account p{font-size:14px;line-height:1.6;margin:12px 0;color:#58585e}
+#account #missing{color:#976020}
+#account output{display:block;font-size:14px;color:#9f4912}
+#account #signIn{border-top:1px solid #1111;padding-top:1px}
+#googleButton{display:flex;justify-content:center}
+#reminder{position:fixed;z-index:3000;top:calc(var(--bar) + 9px);right:18px;max-width:min(340px,94vw);background:#fff;border-radius:21px;box-shadow:0 8px 44px #12121a30;padding:18px 20px;animation:appear .24s}
+#reminder p{font-size:14px;margin:5px 0 12px}
+#reminder button{padding:10px 16px;font-size:14px}
+@media(max-width:970px){.headActions{gap:6px}#storage{font-size:12px;padding:10px}#storage svg{display:none}}
+@media(max-width:760px){header{padding:0 11px}nav{left:46%}nav button{font-size:13px;padding:8px 9px}nav svg{display:none}#storage{padding:8px 6px;border-radius:10px}#reminder{right:3vw}}
+@media(max-width:420px){header strong{font-size:0;gap:0}nav{left:40%}#storage{font-size:11px}nav button{padding:9px 8px}}
+@media(max-width:355px){nav button{font-size:12px;padding:8px 5px}#add{padding:8px}#storage{max-width:47px;white-space:normal;padding:4px}}
+
+.backup{border-top:1px solid #1111;padding-top:14px;margin-top:15px}
+.backup button{flex:1;background:#f2f2f5}
+.backup small{width:100%;line-height:1.6}

@@ -73,7 +73,8 @@ function style(simple){
  return {backgroundColor:simple?'#f6f6f6':'#f2efe9',paintRules,labelRules}
 }
 const osm='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-let theme=localStorage.getItem('mapTheme')==='classic'?'classic':'simple'
+let theme='simple'
+try{if(localStorage.getItem('mapTheme')==='classic')theme='classic'}catch{}
 const source=fetch('https://tiles.openfreemap.org/planet',{signal:AbortSignal.timeout(9000)})
  .then(async r=>{
   const url=(await r.json()).tiles[0]
@@ -115,7 +116,7 @@ export function base(map,controls=false){
     b.onclick=()=>{
      if(theme===key)return
      theme=key
-     localStorage.setItem('mapTheme',key)
+     try{localStorage.setItem('mapTheme',key)}catch{}
      update()
      draw()
     }

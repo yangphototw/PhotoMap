@@ -4,7 +4,10 @@
   "compatibility_date": "2026-08-01",
   "workers_dev": true,
   "preview_urls": false,
+  "durable_objects": {"bindings":[{"name":"PREFERENCES","class_name":"PrivateChoices"}]},
+  "migrations":[{"tag":"preferences-v1","new_sqlite_classes":["PrivateChoices"]}],
   "ratelimits": [
+    {"name":"LOGINS","namespace_id":"1938523","simple":{"limit":15,"period":60}},
     {"name":"UPLOADS","namespace_id":"1938521","simple":{"limit":3,"period":60}},
     {"name":"TOTAL","namespace_id":"1938522","simple":{"limit":12,"period":60}}
   ]

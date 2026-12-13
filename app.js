@@ -6,9 +6,10 @@ import './style.css'
 import {createIcons,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
 import {studio,createEditor} from './editor.js'
 import './polish.css'
+import {choices,selectChoice,resetChoices,initStorage,updateStorage,configureStorage} from './preferences.js'
 import {adjust,positionIcon,precise,headingText} from './position.js'
 import {editAlbum,claim} from './album.js'
-import {connect,endpoint,owned,recent,submit,editable} from './community.js'
+import {connect,googleClient,endpoint,owned,recent,submit,editable} from './community.js'
 import {cameraData,cameraFields,issueCamera} from './camera.js'
 
 function settings(camera){
@@ -17,7 +18,8 @@ function settings(camera){
 }
 
 const $=s=>document.querySelector(s)
-const icons=()=>createIcons({icons:{Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check}})
+import {Bookmark} from 'lucide'
+const icons=()=>createIcons({icons:{Bookmark,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check}})
 const icon=name=>`<i data-lucide="${name}"></i>`
 const safe=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const repo='yangphototw/PhotoMap', github='https://github.com/'+repo
@@ -26,7 +28,7 @@ let timer
 function toast(s){$('#toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',3600)}
 function dialog(html){
  modal.innerHTML=`<button class="close" aria-label="關閉">${icon('x')}</button>${html}`
- $('.close').onclick=()=>modal.close()
+ $('#modal .close').onclick=()=>modal.close()
  icons()
  if(!modal.open)modal.showModal()
  modal.scrollTop=0
@@ -35,7 +37,7 @@ modal.onclick=e=>{if(e.target===modal) {
  const b=modal.getBoundingClientRect()
  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)modal.close()
 }}
-let shared=[],mine=[],filter=0,choices=JSON.parse(localStorage.getItem('choices')||'{}'),historyStack=[],busy=false
+let shared=[],mine=[],filter=0,historyStack=[],busy=false
 let community=[],pending=new globalThis.Map(),sending=false
 const all=()=>[...mine,...community,...shared]
 const pos=s=>[s.lat,s.lng]
@@ -62,12 +64,11 @@ controls.onAdd=()=>{
 controls.addTo(map)
 function choose(s,value){
  historyStack.push([s.id,choices[s.id]])
- if(value)choices[s.id]=value
- else delete choices[s.id]
- localStorage.setItem('choices',JSON.stringify(choices))
- render()
+ selectChoice(s.id,value)
+ if(!busy)render()
 }
 function render(){
+ updateStorage()
  if(!deck.hidden){if(!busy)swipe();icons();return}
  const items=visible()
  $('#filters').innerHTML=['全部','想去','略過','我的上傳'].map((n,i)=>`<button class="${i===filter?'active':''}">${i===1?icon('heart'):''}${n}</button>`).join('')
@@ -162,6 +163,12 @@ $('#swipeTab').onclick=()=>page(true)
 $('#mobileList').onclick=()=>$('main').classList.toggle('show')
 function swipe(){
  if(!all().length){
+  const count=Object.keys(choices).length
+  if(count){
+   deck.innerHTML='<div class="done"><h2>景點尚未載入</h2><button class="primary" id="records">查看已保留的 '+count+' 筆選擇</button></div>'
+   $('#records').onclick=()=>$('#storage').click()
+   return
+  }
   deck.innerHTML='<div class="done"><h2>還沒有景點</h2><button class="primary" id="firstPhoto">上傳第一張照片</button></div>'
   $('#firstPhoto').onclick=()=>upload()
   return
@@ -171,12 +178,12 @@ function swipe(){
  ${s?`<div class="stack">${left[1]?`<div class="under"><img src="${left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.img}"><img draggable="false" src="${s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
  <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
  $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
- $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();if(v)choices[id]=v;else delete choices[id];localStorage.setItem('choices',JSON.stringify(choices));render()}
- if(!s){$('#review').onclick=()=>{if(confirm('清除想去與略過紀錄，重新開始？')){choices={};historyStack=[];localStorage.removeItem('choices');render()}};return}
+ $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();selectChoice(id,v);render()}
+ if(!s){$('#review').onclick=()=>{if(confirm('清除目前已載入景點的想去與略過紀錄，重新開始？')){resetChoices(all().map(s=>s.id));historyStack=[];render()}};return}
  const card=$('#card')
  const under=$('.under')
  function move(x){if(under)under.style.transform=`scale(${.946+Math.min(1,Math.abs(x)/180)*.054})`;card.style.transform=`translateX(${x}px) rotate(${x/19}deg)`;const tag=card.lastChild;tag.textContent=x>0?'想去':'略過';tag.style.opacity=Math.min(Math.abs(x)/85,1);tag.style.color=x>0?'#78ffc9':'#ff9e86'}
- function vote(v){if(busy)return;busy=true;if(under)under.style.transition='transform .24s ease-out';card.style.transition='transform .24s cubic-bezier(.32,.02,.72,.42)';move(v*innerWidth);setTimeout(()=>{busy=false;choose(s,v)},240)}
+ function vote(v){if(busy)return;busy=true;if(under)under.style.transition='transform .24s ease-out';card.style.transition='transform .24s cubic-bezier(.32,.02,.72,.42)';move(v*innerWidth);choose(s,v);setTimeout(()=>{busy=false;render()},240)}
  $('#skip').onclick=()=>vote(-1);$('#yes').onclick=()=>vote(1)
  let start,started
  card.onpointerdown=e=>{if(busy||!e.isPrimary)return;card.setPointerCapture(e.pointerId);start=e.clientX;started=performance.now();card.style.transition='none'}
@@ -184,7 +191,7 @@ function swipe(){
  card.onpointercancel=()=>{start=null;card.style.transition='transform .24s';move(0)}
  card.onpointerup=e=>{if(start==null||!e.isPrimary)return;const dx=e.clientX-start;start=null;if(Math.abs(dx)>68||(Math.abs(dx)>32&&Math.abs(dx)/(performance.now()-started)>.55))vote(Math.sign(dx));else{card.style.transition='.2s';move(0);if(Math.abs(dx)<6)detail(s)}}
 }
-document.onkeydown=e=>{if(modal.open||deck.hidden||busy)return;if(e.key==='ArrowLeft')$('#skip').click();if(e.key==='ArrowRight')$('#yes').click()}
+document.onkeydown=e=>{if(document.querySelector('dialog[open]')||deck.hidden||busy)return;if(e.key==='ArrowLeft')$('#skip').click();if(e.key==='ArrowRight')$('#yes').click()}
 
 
 function valid(lat,lng){return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180}
@@ -355,9 +362,14 @@ async function sync(){
  if(syncing||Date.now()-last<15000||document.hidden)return
  syncing=true;last=Date.now()
  try{
- const r=await fetch('https://api.github.com/repos/'+repo+'/issues?per_page=100',{signal:AbortSignal.timeout(9500)})
- if(!r.ok)throw Error()
- const items=(await r.json()).flatMap(parseIssue)
+ const items=[]
+ for(let page=1;page<=20;page++){
+  const r=await fetch('https://api.github.com/repos/'+repo+'/issues?per_page=100&page='+page,{signal:AbortSignal.timeout(9500)})
+  if(!r.ok)throw Error()
+  const records=await r.json()
+  items.push(...records.flatMap(parseIssue))
+  if(records.length<100)break
+ }
  if(JSON.stringify(items)!==JSON.stringify(shared)){
  shared=items;render()
  if(!modal.open&&deck.hidden)fit()
@@ -386,9 +398,17 @@ async function refreshCommunity(){
  }catch{toast('社群照片暫時無法更新')}
 }
 async function init(){
+ initStorage(reset=>{if(reset){historyStack=[];if(modal.open)modal.close()}render()},all)
  try{mine=await new Promise((resolve,reject)=>{db.then(d=>{const r=d.transaction('spots').objectStore('spots').getAll();r.onsuccess=()=>resolve(r.result.sort((a,b)=>b.time-a.time));r.onerror=reject},reject)})}catch{toast('無法讀取本機儲存空間')}
  page(false);fit()
- await Promise.all([sync(),connect().then(refreshCommunity)])
+ async function reconnect(){
+  await connect()
+  configureStorage(endpoint,googleClient)
+  await refreshCommunity()
+ }
+ window.addEventListener('online',()=>{last=0;sync();if(!endpoint||!googleClient)reconnect();else refreshCommunity()})
+ setInterval(()=>{if(!document.hidden&&navigator.onLine&&!endpoint)reconnect()},60000)
+ await Promise.all([sync(),reconnect()])
  const spot=all().find(s=>s.id===new URLSearchParams(location.search).get('spot'))
  if(spot&&!modal.open)detail(spot)
  setInterval(sync,120000);setInterval(refreshCommunity,20000);window.onfocus=()=>{sync();refreshCommunity()}

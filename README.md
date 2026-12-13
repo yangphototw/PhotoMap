@@ -52,3 +52,16 @@
 景點詳情提供「編輯景點」和「新增照片」。標題、署名、心得、機位、方向及封面都能更新。每個景點共可放 8 張，補上的照片會獨立顯示，可左右滑動或按箭頭查看。原先的組圖在相簿內算一張，不能拆回圖層。公開更新會在 GitHub 留下版本紀錄。請勿上傳敏感位置。
 
 新投稿由原瀏覽器保存隨機編輯金鑰，GitHub 僅存 SHA-256 驗證值。清除網站資料或換裝置會失去權限。舊匿名投稿若沒有驗證值，請在要編輯的瀏覽器開啟「舊投稿編輯授權」，由管理員在此專案的 PowerShell 執行畫面提供的 claim.ps1 指令，核對景點和瀏覽器驗證碼後輸入 CLAIM。只可認領尚未綁定的投稿，請勿授權給未確認身分的訪客。舊 GitHub Issue 仍在原貼文編輯。
+
+## 想去與略過
+
+滑卡與地圖的選擇會立即寫入目前瀏覽器，首次開啟會接續舊版 choices。收藏第三個景點時只提醒一次，可選「稍後再說」。按頁首的儲存狀態可查看未載入的筆數、匯出或匯入 JSON。匯入只補上尚未選擇的景點。IG 等內建瀏覽器、無痕模式與一般瀏覽器的資料可能分開，清除資料前請先匯出或確認已同步。備份不含照片、編輯金鑰或登入資料。
+
+Google 登入為選用功能。登入時合併紀錄，同一景點以較新的裝置時間為準。連線中斷時，已開啟的頁面可以繼續記錄，恢復連線後會補送。同步內容為景點 ID、選擇（含取消）與時間。Worker 驗證 Google ID token 後，依帳號識別碼雜湊分配獨立 SQLite Durable Object，保存選擇與登入憑證雜湊，登入期限 30 天。登出會清除此瀏覽器的帳號紀錄，未同步的項目請先備份。各裝置仍需各自載入景點，僅本機照片不會同步。
+
+### 啟用 Google 登入
+
+1. 在 [Google Auth Platform](https://console.cloud.google.com/auth/clients) 設定應用程式，建立網頁應用程式 OAuth 用戶端，已授權 JavaScript 來源填入 https://yangphototw.github.io（不含路徑）。依實際開放對象設定測試使用者或發布狀態。
+2. 在專案目錄執行 npm ci，登入 Wrangler，執行 npx wrangler deploy --keep-vars 以套用 wrangler.jsonc 內的 SQLite 遷移。保留既有 PHOTOS_TOKEN。
+3. 執行 npx wrangler secret put GOOGLE_CLIENT_ID 並輸入公開的 Client ID（結尾為 .apps.googleusercontent.com）。不需要用戶端密鑰。查看 Worker 的 /health 回應確認 clientId。尚未設定時可使用本機保存及匯出匯入。
+4. 執行 npm run build 和 npm test。自動測試使用模擬 Google 登入及記憶體 SQLite，正式登入另以兩個瀏覽器手動驗證。

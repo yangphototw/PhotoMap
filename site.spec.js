@@ -1,3 +1,4 @@
+const testPort=Number(process.env.PHOTOMAP_TEST_PORT||4196),testUrl='http://127.0.0.1:'+testPort
 import {test,expect} from '@playwright/test'
 test.beforeEach(async({page})=>{await page.route('**/uploads.json',r=>r.fulfill({json:{url:''}}))})
 for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
@@ -46,9 +47,9 @@ for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
  await page.click('#saved')
  await expect(page.locator('article')).toHaveCount(1)
  await page.click('.info')
- await page.click('.close')
+ await page.click('#modal .close')
  await page.click('#add')
- await expect(page.locator('#mini')).toHaveAttribute('data-theme','classic'); await page.setInputFiles('input[type=file]',fixtures[0])
+ await expect(page.locator('#mini')).toHaveAttribute('data-theme','classic'); await page.setInputFiles('#modal input[type=file]',fixtures[0])
  await page.fill('[name=title]','我的照片')
  await page.fill('#place','24.1,121.3');await page.click('#find')
  await expect(page.locator('#location')).toContainText('24.10000')
@@ -62,7 +63,7 @@ for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
 })
 import {preview} from 'vite'
 let server
-test.beforeAll(async()=>{server=await preview({build:{outDir:'docs'},preview:{port:4196,host:'127.0.0.1',strictPort:true}})})
+test.beforeAll(async()=>{server=await preview({build:{outDir:'docs'},preview:{port:testPort,host:'127.0.0.1',strictPort:true}})})
 test.afterAll(async()=>{await server?.close()})
 
 
@@ -112,7 +113,7 @@ test('GPS, exposure data and public submission round trip',async({page})=>{
  await page.setViewportSize({width:390,height:840})
  await page.goto('/')
  await page.click('#add')
- await page.setInputFiles('input[type=file]',{name:'test.jpg',mimeType:'image/jpeg',buffer:taggedJpeg()})
+ await page.setInputFiles('#modal input[type=file]',{name:'test.jpg',mimeType:'image/jpeg',buffer:taggedJpeg()})
  const fields=['f/2.8','1/250 s','400','35 mm']
  await expect(page.locator('#metadata dd')).toHaveText(fields)
  await expect(page.locator('#location')).toContainText('25.100000, 121.650000')
@@ -130,9 +131,9 @@ test('GPS, exposure data and public submission round trip',async({page})=>{
  await expect(page.locator('.card-settings')).toContainText('f/2.8 · 1/250 s · ISO 400 · 35 mm')
  for(const origin of ['僅此裝置','社群投稿']){
   await page.click('#card')
-  await expect(page.locator('dialog')).toContainText(origin)
+  await expect(page.locator('#modal')).toContainText(origin)
   await expect(page.locator('#details dd')).toHaveText(fields)
-  await page.click('.close')
+  await page.click('#modal .close')
   await page.click('#skip')
   await page.waitForTimeout(350)
  }
@@ -142,7 +143,7 @@ test('GPS, exposure data and public submission round trip',async({page})=>{
 import worker,{jpeg,record} from './worker/index.js'
 test('anonymous submission with simulated GitHub and rate limit',async({page})=>{
  const url='https://photomap-uploads.test.workers.dev'
- const allow='http://127.0.0.1:4196'
+ const allow=testUrl
  const headers={'Access-Control-Allow-Origin':allow}
  const items=[]
  let calls=0
@@ -173,7 +174,7 @@ test('anonymous submission with simulated GitHub and rate limit',async({page})=>
  await page.waitForResponse(r=>r.url()===url+'/spots',{timeout:1000}).catch(()=>{})
  await page.click('#add')
  await page.fill('[name=nickname]','旅行者')
- await page.setInputFiles('input[type=file]',{name:'test.jpg',mimeType:'image/jpeg',buffer:taggedJpeg()})
+ await page.setInputFiles('#modal input[type=file]',{name:'test.jpg',mimeType:'image/jpeg',buffer:taggedJpeg()})
  await page.fill('[name=title]','新景點')
  await page.click('#refine')
  await page.click('[data-nudge="0"]')
@@ -182,9 +183,9 @@ test('anonymous submission with simulated GitHub and rate limit',async({page})=>
  await page.click('#cw')
  await page.click('#acceptPos')
  await page.click('[value=public]')
- await expect(page.locator('dialog')).toContainText('每分鐘最多 3 次')
+ await expect(page.locator('#modal')).toContainText('每分鐘最多 3 次')
  await page.click('#retry')
- await expect(page.locator('dialog')).not.toBeVisible()
+ await expect(page.locator('#modal')).not.toBeVisible()
  expect(items).toHaveLength(1)
  expect(items[0].camera.iso).toBe(400)
  expect(items[0].heading).toBe(88)
@@ -267,7 +268,7 @@ for(const width of [1360,390])test('studio '+width,async({page})=>{
  await page.click('[data-format="1"]')
  await page.waitForTimeout(600)
  await page.screenshot({path:'test-results/studio'+width+'.png'})
- expect(await page.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1)).toBe(true)
+ expect(await page.locator('#modal').evaluate(d=>d.scrollWidth<=d.clientWidth+1)).toBe(true)
  await page.fill('[name=title]','北海岸慢旅')
  await page.click('.submit button:first-child')
  await page.click('#swipeTab')
@@ -278,7 +279,7 @@ for(const width of [1360,390])test('studio '+width,async({page})=>{
  expect(dimensions).toEqual([1536,1920])
  await page.click('#card')
  await expect(page.locator('.hero img')).toBeVisible()
- await page.click('.close')
+ await page.click('#modal .close')
  await page.click('#add')
  await page.setInputFiles('#files',photos[0])
  await page.click('[data-format="4"]')
@@ -293,7 +294,7 @@ test('six-photo landscape with touch gestures',async({browser})=>{
  const page=await browser.newPage({hasTouch:true,isMobile:true,viewport:{width:375,height:810}})
  await page.route('**/uploads.json',r=>r.fulfill({json:{url:''}}))
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
- await page.goto('http://127.0.0.1:4196/')
+ await page.goto(testUrl+'/')
  await page.tap('#add')
  const photos=fixtures
  await page.setInputFiles('#files',photos)
@@ -407,13 +408,13 @@ test('local album survives reload and retains all photos',async({page})=>{
  await page.click('#mobileList')
  await page.click('.info')
  await expect(page.locator('.counter')).toHaveText('1 / 4')
- await expect(page.locator('dialog')).toContainText('湖畔黃昏')
+ await expect(page.locator('#modal')).toContainText('湖畔黃昏')
 })
 
 
 test('legacy post needs explicit approval of this browser',async({page})=>{
  const url='https://photomap-uploads.test.workers.dev'
- const headers={'Access-Control-Allow-Origin':'http://127.0.0.1:4196'}
+ const headers={'Access-Control-Allow-Origin':testUrl}
  const row={title:'早期景點',lat:25,lng:121,author:'舊作者',id:'12345678-1234-1234-1234-123456789abc'}
  await page.route('**/uploads.json',r=>r.fulfill({json:{url}}))
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
@@ -437,3 +438,132 @@ test('legacy post needs explicit approval of this browser',async({page})=>{
  await expect(page.locator('#editSpot')).toBeVisible()
 })
 
+
+import {PrivateChoices} from './worker/preferences.js'
+import {DatabaseSync} from 'node:sqlite'
+function storeForTest(){
+ const db=new DatabaseSync(':memory:')
+ const sql={exec(q,...args){
+  if(!args.length&&q.startsWith('CREATE')){db.exec(q);return}
+  const result=db.prepare(q).all(...args)
+  return {toArray:()=>result}
+ }}
+ return new PrivateChoices({storage:{sql,transactionSync:fn=>fn()}})
+}
+async function sampleChoices(page){
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:[1,2,3,4].map(i=>({title:'[PhotoMap] 測試 '+i,number:i,user:{login:'test'},body:'PhotoMap: 25.1, 121.65\n\nhttps://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc'}))}))
+ await page.route('https://github.com/user-attachments/**',r=>r.fulfill({body:fixtures[0].buffer,contentType:'image/jpeg'}))
+}
+test('immediate persistence, migration, prompt and backup',async({page})=>{
+ await sampleChoices(page)
+ await page.goto('/')
+ await page.evaluate(()=>{localStorage.clear();localStorage.setItem('choices',JSON.stringify({gh1:1,gh99:-1}))})
+ await page.reload()
+ await page.click('#swipeTab')
+ await expect(page.locator('#card h1')).toHaveText('測試 2')
+ await page.click('#yes')
+ await page.reload()
+ await expect(page.locator('.liked')).toHaveCount(2)
+ await page.locator('.like').nth(2).click()
+ await expect(page.locator('#reminder')).toBeVisible()
+ await page.click('#reminder button:last-child')
+ await page.reload()
+ await expect(page.locator('#reminder')).toBeHidden()
+ await page.click('#storage')
+ await expect(page.locator('#missing')).toContainText('1 筆')
+ const event=page.waitForEvent('download')
+ await page.click('#export')
+ const backup=await event
+ const data=JSON.parse(readFileSync(await backup.path(),'utf8'))
+ expect(data).toEqual({photomap:1,choices:{gh1:1,gh2:1,gh3:1,gh99:-1}})
+ await page.evaluate(()=>localStorage.clear())
+ await page.reload()
+ await page.click('#storage')
+ page.once('dialog',d=>d.accept())
+ await page.setInputFiles('.backup input',await backup.path())
+ await expect(page.locator('#recordCount')).toContainText('想去 3')
+})
+import {readFileSync} from 'node:fs'
+test('sync between browsers, offline retry, logout and isolation',async({browser})=>{
+ const store=storeForTest()
+ const url='https://photomap-uploads.test.workers.dev'
+ const headers={'Access-Control-Allow-Origin':testUrl,'Access-Control-Allow-Headers':'Authorization,Content-Type'}
+ const send=op=>store.fetch(new Request('https://internal/',{method:'POST',body:JSON.stringify(op)}))
+ async function device(key){
+  const page=await browser.newPage()
+  await sampleChoices(page)
+  await page.route('**/uploads.json',r=>r.fulfill({json:{url}}))
+  await page.route('https://accounts.google.com/gsi/client',r=>r.fulfill({contentType:'application/javascript',body:"window.google={accounts:{id:{initialize(o){this.cb=o.callback},renderButton(el){el.innerHTML='<button id=signinMock>Google</button>';el.firstChild.onclick=()=>this.cb({credential:'mock'})},disableAutoSelect(){}}}}"}))
+  await page.route(url+'/**',async r=>{
+   const path=new URL(r.request().url()).pathname
+   if(r.request().method()==='OPTIONS')return r.fulfill({headers,status:204})
+   if(path==='/health')return r.fulfill({headers,json:{ready:true,clientId:'123-test.apps.googleusercontent.com'}})
+   if(path==='/spots')return r.fulfill({headers,json:[]})
+   if(path==='/login'){
+    await send({kind:'login',proof:key,key})
+    return r.fulfill({headers,json:{session:'same.'+key}})
+   }
+   const {changes}=r.request().postDataJSON()
+   const result=await send({kind:path.slice(1),key:r.request().headers().authorization.split('.')[1],changes})
+   await r.fulfill({headers,status:result.status,json:await result.json()})
+  })
+  await page.goto(testUrl+'/')
+  await expect(page.locator('.like')).toHaveCount(4)
+  return page
+ }
+ const a=await device('first'),b=await device('second')
+ const login=async page=>{
+  await page.click('#storage')
+  await page.click('#signinMock')
+  await expect(page.locator('#storage span')).toHaveText('已同步')
+  await page.click('#account .close')
+ }
+ await a.locator('.like').first().click()
+ await login(a)
+ await b.click('#swipeTab')
+ await b.click('#skip')
+ await expect(b.locator('#card h1')).toHaveText('測試 2')
+ await b.click('#mapTab')
+ await b.locator('.like').nth(1).click()
+ await login(b)
+ await expect(b.locator('.liked')).toHaveCount(1)
+ await a.click('#storage')
+ await a.click('#syncNow')
+ await expect(a.locator('#recordCount')).toContainText('略過 1')
+ await a.click('#account .close')
+ await a.context().setOffline(true)
+ await a.locator('.like').nth(2).click()
+ await expect(a.locator('#storage span')).toHaveText('離線暫存')
+ await a.context().setOffline(false)
+ await expect(a.locator('#storage span')).toHaveText('已同步')
+ await b.click('#storage')
+ await b.click('#syncNow')
+ await expect(b.locator('#recordCount')).toContainText('想去 2')
+ b.once('dialog',d=>d.accept())
+ await b.click('#signOut')
+ await expect(b.locator('#recordCount')).toContainText('想去 0')
+ expect((await send({kind:'preferences',key:'second',changes:[]})).status).toBe(401)
+ expect((await send({kind:'preferences',key:'wrong',changes:[]})).status).toBe(401)
+ expect((await send({kind:'preferences',key:'first',changes:[['gh5',1,1,'extra']]})).status).toBe(400)
+ await a.close();await b.close()
+})
+
+test('second GitHub page and in-app storage warning',async({page})=>{
+ await page.addInitScript(()=>Object.defineProperty(navigator,'userAgent',{value:'Instagram'}))
+ await sampleChoices(page)
+ await page.route('https://api.github.com/**',r=>new URL(r.request().url()).searchParams.get('page')==='1'
+  ?r.fulfill({json:Array(100).fill({title:'unrelated',body:''})}):r.fallback())
+ await page.goto('/')
+ await expect(page.locator('.like')).toHaveCount(4)
+ await page.click('#storage')
+ await expect(page.locator('#googleInfo')).toContainText('內建瀏覽器')
+})
+test('unavailable local storage keeps choices in memory with a warning',async({page})=>{
+ await page.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw Error('blocked')}}))
+ await sampleChoices(page)
+ await page.goto('/')
+ await page.locator('.like').first().click()
+ await page.click('#storage')
+ await expect(page.locator('#recordCount')).toContainText('想去 1')
+ await expect(page.locator('#storageState')).toHaveText('無法儲存')
+})

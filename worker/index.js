@@ -1,3 +1,5 @@
+import {config,preferences} from './preferences.js'
+export {PrivateChoices} from './preferences.js'
 const site='https://yangphototw.github.io'
 const origin='https://api.github.com/repos/yangphototw/PhotoMap-Photos'
 const idPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
@@ -111,7 +113,11 @@ export default {
   const reply=(object,status=200)=>Response.json(object,{headers,status})
   try{
    const path=new URL(req.url).pathname
-   if(path==='/health')return reply({ready:!!env.PHOTOS_TOKEN})
+   if(path==='/health')return reply({ready:!!env.PHOTOS_TOKEN,clientId:config(env)})
+   if(['/login','/logout','/preferences'].includes(path)){
+    check(req.headers.get('origin')===site,'來源不符',403)
+    return await preferences(req,env,path,headers)
+   }
    if(path==='/spots'&&req.method==='GET'){
     const key=new Request(new URL('/spots',req.url))
     const cached=await caches.default.match(key)
