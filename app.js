@@ -38,12 +38,9 @@ modal.onclick=e=>{if(e.target===modal) {
  const b=modal.getBoundingClientRect()
  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)modal.close()
 }}
-let shared=[],mine=[],filter=0,historyStack=[],busy=false
+let shared=[],filter=0,historyStack=[],busy=false
 let community=[],pending=new globalThis.Map(),sending=false
-const all=()=>{
- const local=new Set(mine.map(s=>s.id))
- return [...mine,...community.filter(s=>!local.has(s.id)),...shared]
-}
+const all=()=>[...community,...shared]
 const pos=s=>[s.lat,s.lng]
 const coords=s=>pos(s).map(x=>x.toFixed(5)).join(', ')
 const map=L.map('map',{zoomControl:false,zoomSnap:.25}).setView([25.1,121.65],10)
@@ -54,7 +51,7 @@ function pin(s,count){
  return L.divIcon({className:'pin',iconSize:[64,64],html:`<img decoding="async" src="${s.thumb||s.img}" alt="${safe(s.title)}">${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
 }
 const pins=new MarkerClusterGroup({maxClusterRadius:82,animate:false,iconCreateFunction:g=>pin(g.getAllChildMarkers()[0].options.spot,g.getChildCount())}).addTo(map)
-const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,s.local||owned.has(s.id)][filter]&&[s.title,s.area,s.author].join(' ').toLowerCase().replaceAll('臺','台').includes(query.value.trim().toLowerCase().replaceAll('臺','台')))
+const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,owned.has(s.id)][filter]&&[s.title,s.area,s.author].join(' ').toLowerCase().replaceAll('臺','台').includes(query.value.trim().toLowerCase().replaceAll('臺','台')))
 function fit(items=visible()){if(items.length)map.fitBounds(items.map(pos),{padding:[54,78],maxZoom:14})}
 const controls=L.control({position:'topright'})
 controls.onAdd=()=>{
@@ -98,21 +95,14 @@ function render(){
 }
 async function commitAlbum(s,shots,changes,previous){
  if(inQueue(s.id))throw Error('景點正在上傳中')
- if(queueEnabled&&!s.local){
+ if(queueEnabled){
   await enqueue(s,changes,previous)
   toast('已排隊，可在上傳進度查看狀態')
   return null
  }
- let row
- if(s.local){
-  const pics=shots.map(x=>x.img),cameras=shots.map(x=>x.camera)
-  row={...s,img:pics[0],camera:cameras[0],pics,cameras}
-  await save(row)
- }else{
-  row=await submit(s,changes)
-  pending.set(row.id,{row,until:Date.now()+60000})
-  community=[row,...community.filter(p=>p.id!==row.id)]
- }
+ const row=await submit(s,changes)
+ pending.set(row.id,{row,until:Date.now()+60000})
+ community=[row,...community.filter(p=>p.id!==row.id)]
  render()
  return row
 }
@@ -121,23 +111,15 @@ function detail(s,selected=0){
  if(deck.hidden)map.panTo(pos(s))
  const pics=s.pics||[s.img]
  dialog(`<div class="hero"><img src="${s.img}" alt="${safe(s.title)}">${pics.length>1?'<button id="prev">‹</button><button id="next">›</button>':''}</div>
- <div class="pad"><small>${s.local?'僅此裝置':'社群投稿'} ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${precise(s)}</p>
+ <div class="pad"><small>社群投稿 ・ ${safe(s.author)}</small><h2>${safe(s.title)}</h2><p>${safe(s.area)} ${precise(s)}</p>
  ${inQueue(s.id)?'<p>上傳處理中</p>':editable(s)?`<div class="manage"><button id="editSpot">編輯景點</button>${pics.length<8?'<button id="appendPhotos">＋ 新增照片</button>':''}</div>`:s.community&&!s.editHash?'<button id="claim">舊投稿編輯授權</button>':''}
- <button id="viewPoint">${icon('map-pin')}${s.local?'微調拍攝位置':'查看拍攝位置'}${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
+ <button id="viewPoint">${icon('map-pin')}查看拍攝位置${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
  <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
- ${s.local?`<button id="delete">${icon('trash-2')}刪除</button>`:`<button id="copy">${icon('copy')}分享</button>`}</div>
- <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:s.local?'<button id="publish">公開投稿 ↗</button>':`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
+ <button id="copy">${icon('copy')}分享</button></div>
+ <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
  $('.hero').dataset.spot=s.id
  $('.hero').dataset.version=s.version||0
- if(s.local&&inQueue(s.id))for(const id of ['#viewPoint','#publish','#delete'])$(id).disabled=true
- $('#viewPoint').onclick=()=>adjust(pos(s),s.heading,s.local?async(point,angle)=>{
-  const updated={...s,lat:point.lat,lng:point.lng,heading:angle}
-  try{
-   await save(updated)
-   render()
-   detail(updated)
-  }catch{$('#viewPoint').textContent='儲存失敗，點此重新調整'}
- }:null)
+ $('#viewPoint').onclick=()=>adjust(pos(s),s.heading,null)
  if($('#editSpot'))$('#editSpot').onclick=()=>editAlbum(s,dialog,detail,commitAlbum,false)
  if($('#appendPhotos'))$('#appendPhotos').onclick=()=>editAlbum(s,dialog,detail,commitAlbum,true)
  if($('#claim'))$('#claim').onclick=()=>claim(s,dialog)
@@ -167,10 +149,7 @@ function detail(s,selected=0){
  let swiped=false
  $('.hero img').onclick=()=>{if(!swiped)$('.hero').classList.toggle('full');swiped=false}
  $('#want').onclick=()=>{choose(s,choices[s.id]===1?0:1);modal.close()}
- if(s.local){
- $('#delete').onclick=async()=>{if(confirm('刪除此裝置上的景點？')){await save(s,true);modal.close();render()}}
- $('#publish').onclick=()=>{if(!endpoint||confirm('要將照片、署名、座標和拍攝資訊公開到拾景嗎？'))publish(s)}
- }else $('#copy').onclick=async()=>{const url=location.href.split('#')[0].split('?')[0]+'?spot='+s.id;try{await navigator.clipboard.writeText(url);$('#copy').textContent='已複製'}catch{prompt('景點連結',url)}}
+ $('#copy').onclick=async()=>{const url=location.href.split('#')[0].split('?')[0]+'?spot='+s.id;try{await navigator.clipboard.writeText(url);$('#copy').textContent='已複製'}catch{prompt('景點連結',url)}}
 }
 function page(explore){
  $('#toast').textContent=''
@@ -250,20 +229,6 @@ $('#search').onsubmit=e=>{
  if(!query.value.trim()){mapSearch.close();fit();return}
  mapSearch.run()
 }
-const db=new Promise((resolve,reject)=>{
- const req=indexedDB.open('photomap',1)
- req.onupgradeneeded=()=>req.result.createObjectStore('spots',{keyPath:'id'})
- req.onsuccess=()=>resolve(req.result)
- req.onerror=()=>reject(req.error)
-})
-async function save(s,remove=false){
- const tx=(await db).transaction('spots','readwrite')
- const store=tx.objectStore('spots')
- if(remove)store.delete(s.id);else store.put(s)
- await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=reject})
- mine=mine.filter(x=>x.id!==s.id)
- if(!remove)mine.unshift(s)
-}
 function upload(files,p=map.getCenter(),suggested='',picked=false){
  dialog(`<form id="upload">
  <div class="upload-title"><h2>新增景點</h2><button type="button" id="nextStep">填寫地點 ${icon('arrow-right')}</button></div>
@@ -275,10 +240,10 @@ function upload(files,p=map.getCenter(),suggested='',picked=false){
  <div id="mini"></div><div class="location-row"><small id="location"></small><button type="button" id="refine">微調位置與方向</button></div>
  <small id="status" role="status">選擇照片後自動讀取 GPS，也可以在地圖上點選位置。</small>
  <div id="metadata" hidden></div>
- ${endpoint?'<input name="nickname" maxlength="24" placeholder="公開署名（選填，預設匿名）">':''}
+ <input name="nickname" maxlength="24" placeholder="公開署名（選填，預設匿名）">
  <input name="note" maxlength="240" placeholder="拍攝心得（選填）">
- <small>${endpoint?'公開後可見照片、座標、方向、署名與拍攝參數。僅此瀏覽器可編輯，請保留網站資料。':'公開投稿需登入 GitHub 並附加照片。'}</small>
- <div class="row submit"><button disabled>只存此裝置</button><button disabled class="primary" value="public">${endpoint?'一鍵公開上傳':'公開投稿 ↗'}</button></div></section></form>`)
+ <small>照片、座標、方向、署名與拍攝參數將公開。僅此瀏覽器可編輯。送達前請勿關閉頁面。</small>
+ <div class="row submit"><button type="button" disabled class="primary" value="public">一鍵公開上傳</button></div></section></form>`)
  const form=$('#upload'),status=$('#status'),metadata=$('#metadata')
  const mini=L.map('mini',{...placementOptions,scrollWheelZoom:false}).setView(p,12);base(mini)
  L.control.zoom({position:'topright',zoomInTitle:'放大',zoomOutTitle:'縮小'}).addTo(mini)
@@ -355,68 +320,41 @@ function upload(files,p=map.getCenter(),suggested='',picked=false){
  })
  modal.addEventListener('close',()=>{lookup.dispose();mini.remove();editor.dispose()},{once:true})
  if(files)editor.add(files)
- form.onsubmit=async e=>{
-  e.preventDefault()
+ form.onsubmit=e=>e.preventDefault()
+ const send=form.querySelector('[value=public]')
+ send.onclick=async()=>{
+  if(!form.reportValidity())return
+  if(!navigator.onLine||!endpoint){
+   status.textContent='目前無法連線到圖庫，請保持此頁開啟，稍後再試。'
+   return
+  }
   const title=form.elements.namedItem('title').value.trim()
   if(!ready||!title||sending)return
   const img=editor.export()
   if(!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
   const {lat,lng}=marker.getLatLng().wrap()
-  const s={id:crypto.randomUUID(),local:true,lat,lng,heading,img,title,note:form.note.value.trim(),camera:first.camera,author:form.nickname?.value.trim()||'我',time:Date.now()}
+  const s={id:crypto.randomUUID(),lat,lng,heading,img,title,note:form.note.value.trim(),camera:first.camera,author:form.nickname?.value.trim()||'我',time:Date.now()}
   ready=false
-  try{await save(s)}catch{ready=true;status.textContent='本機儲存失敗，請檢查瀏覽器空間。';return}
+  send.disabled=true
+  sending=true
+  status.textContent='正在送出，請勿關頁…'
+  try{
+   if(queueEnabled)await enqueue(s)
+   else await published(await submit(s))
+  }catch(err){
+   ready=true;send.disabled=false
+   status.textContent=err.message+' 請保持此頁開啟並重試。'
+   return
+  }finally{sending=false}
+  if(!form.isConnected||!modal.open)return
   filter=0;query.value='';page(false);map.setView(pos(s),14)
-  if(e.submitter?.value==='public')publish(s)
-  else toast('已儲存在此裝置')
+  toast(queueEnabled?'正在上傳，請等待送達確認':'已公開上傳到拾景')
  }
 }
 $('#add').onclick=()=>upload()
 map.on('click',e=>{if(!map._popup?.isOpen())upload(null,e.latlng)})
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)upload(Array.from(e.dataTransfer.files))}
-async function publish(s){
- if(!endpoint){
-  if(s.pics?.length>1){alert('請等待上傳服務恢復後再公開相簿。');return}
-  return legacy(s)
- }
- if(queueEnabled){
-  if(modal.open)modal.close()
-  try{await enqueue(s);toast('已排隊，可在上傳進度查看狀態')}
-  catch(err){toast('已保留本機照片。'+err.message)}
-  return
- }
- if(sending)return
- sending=true
- dialog('<div class="pad"><h2>上傳中…</h2><p>照片已儲存在本機，請稍候。</p></div>')
- const progress=modal.firstChild
- try{
-  const row=await submit(s)
-  pending.set(row.id,{row,until:Date.now()+60000})
-  community=[row,...community.filter(p=>p.id!==s.id)]
-  try{await save(s,true)}catch{mine=mine.filter(x=>x.id!==s.id)}
-  if(modal.firstChild===progress)modal.close()
-  render();toast('已公開上傳到拾景')
- }catch(err){
-  if(modal.firstChild===progress){
-   dialog(`<div class="pad"><h2>尚未確認上傳</h2><p>${safe(err.message)}</p><p>已保留本機副本，可從「我的上傳」重試。</p><button class="primary" id="retry">重試</button></div>`)
-   $('#retry').onclick=()=>publish(s)
-  }else toast('未確認上傳，請在我的上傳中重試')
- }finally{sending=false}
-}
-function legacy(s){
- const body=`PhotoMap: ${precise(s)}\n${s.note.replace(/@/g,'＠')}\n${Number.isFinite(s.heading)?'PhotoMap-Direction: '+s.heading+'\n':''}${s.camera?'PhotoMap-EXIF: '+JSON.stringify(s.camera).replace(/@/g,'＠')+'\n':''}\n<!-- 請在下方貼上照片，等待圖片上傳完成後送出 -->\n\n`
- const url=github+'/issues/new?'+new URLSearchParams({title:'[PhotoMap] '+s.title.replace(/@/g,'＠'),body})
- dialog(`<div class="pad"><h2>公開到 GitHub</h2><p>本機已儲存。送出後，所有人都能看到照片、選定座標、拍攝資訊與 GitHub 帳號。</p>
- <p>1. 複製處理過的照片，或下載後夾帶檔案。</p><div class="row"><button id="clip">${icon('copy')}複製照片</button><a href="${s.img}" download="photomap.jpg">下載 JPG</a></div>
- <p>2. 登入 GitHub，在已填好資料的 Issue 末尾貼上或附加照片，等上傳完成再按 Create。回到本站即可檢查同步狀態。</p>
- <a class="primary" href="${safe(url)}" target="_blank" rel="noopener">前往 GitHub 投稿 ↗</a></div>`)
- $('#clip').onclick=async()=>{
- try{
- const blob=async()=>{const im=new Image();im.src=s.img;await im.decode();const c=document.createElement('canvas');c.width=im.width;c.height=im.height;c.getContext('2d').drawImage(im,0,0);return new Promise(r=>c.toBlob(r))}
- await navigator.clipboard.write([new ClipboardItem({'image/png':blob()})]);$('#clip').textContent='已複製 ✓'
- }catch{$('#clip').textContent='請下載 JPG 附加'}
- }
-}
 function parseIssue(i){
  if(i.pull_request||!i.title.startsWith('[PhotoMap] ')||!i.body)return []
  const m=i.body.match(/^PhotoMap: (-?[\d.]+), (-?[\d.]+)/)
@@ -443,7 +381,7 @@ async function sync(){
  if(!modal.open&&deck.hidden&&!selectedPoint&&!large)fit()
  }
  $('#summary').title='已同步 GitHub'
- }catch{toast('GitHub 暫時無法同步，仍可瀏覽本機景點')}
+ }catch{toast('GitHub 舊投稿暫時無法同步')}
  finally{syncing=false}
 }
 let large=false,nextPage='',scope='',controller,updateTimer,loading=false
@@ -515,10 +453,7 @@ async function refreshCommunity(more=false,force=false){
  }catch{if(controller===current)toast('社群照片暫時無法更新')}
  finally{clearTimeout(timeout);if(controller===current)loading=false}
 }
-async function published(row,e){
- if(!e.changes){
-  try{await save(e.s,true)}catch{mine=mine.filter(x=>x.id!==row.id)}
- }
+async function published(row){
  pending.set(row.id,{row,until:Date.now()+60000})
  mergeLive([row],true)
  toast('已公開「'+row.title+'」')
@@ -600,7 +535,6 @@ window.addEventListener('pagehide',stopUpdates)
 window.addEventListener('pageshow',startUpdates)
 async function init(){
  initStorage(reset=>{if(reset){historyStack=[];if(modal.open)modal.close()}render()},all)
- try{mine=await new Promise((resolve,reject)=>{db.then(d=>{const r=d.transaction('spots').objectStore('spots').getAll();r.onsuccess=()=>resolve(r.result.sort((a,b)=>b.time-a.time));r.onerror=reject},reject)})}catch{toast('無法讀取本機儲存空間')}
  page(false);fit()
  async function reconnect(){
   await connect()

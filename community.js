@@ -29,10 +29,12 @@ function spot(row){
 function keyFor(spotId,create=false){
  const name='edit:'+spotId
  let key
- try{key=localStorage.getItem(name)}catch{if(create)throw Error('請開啟瀏覽器儲存空間以保留編輯權限')}
+ try{key=localStorage.getItem(name)}catch{if(create)throw Object.assign(Error('請允許網站儲存資料以保留編輯權限，尚未公開。'),{status:400})}
  if(!key&&create){
   key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
-  localStorage.setItem(name,key)
+  try{localStorage.setItem(name,key)}catch{
+   throw Object.assign(Error('瀏覽器無法保存編輯金鑰，尚未公開。請允許網站儲存資料後重試。'),{status:400})
+  }
  }
  return key
 }
@@ -40,7 +42,7 @@ export async function deviceHash(spotId){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(keyFor(spotId,true)))
  return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
 }
-export const editable=s=>s.local||(s.community&&s.verified&&!!keyFor(s.id))
+export const editable=s=>(s.community&&s.verified&&!!keyFor(s.id))
 export async function recent(params={},signal){
  const query=new URLSearchParams(params).toString()
  const r=await fetch(endpoint+'/spots'+(query?'?'+query:''),{signal:signal||AbortSignal.timeout(9000)})

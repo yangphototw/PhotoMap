@@ -114,7 +114,7 @@ dialog:has(#upload){width:min(980px,96vw);background:#fff}
 #find{background:#efeff2}
 .submit{margin-top:auto;gap:8px}
 .submit button{flex:1;padding:13px 9px;border-radius:16px;font-size:14px}
-.submit button:first-child{background:#f1f1f4}
+.submit button.primary{width:100%}
 #pick{flex:1;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:300px;gap:10px;background:#ffffffad;border:1.5px dashed #bfc0c8;border-radius:22px}
 #pick:hover{background:white;border-color:#878790}
 #pick svg{width:46px;height:46px;stroke-width:1.35;color:#404048;margin-bottom:4px}

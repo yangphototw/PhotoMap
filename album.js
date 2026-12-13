@@ -38,7 +38,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft){
  <label>署名<input name="author" maxlength="24" placeholder="匿名攝影師"></label>
  <label>拍攝心得<textarea name="note" rows="3" maxlength="240"></textarea></label>
  <button type="button" id="changeLocation">微調位置與方向</button><small id="pointSummary"></small>
- <small>${s.local?'變更會儲存在此裝置。':'儲存會同步更新公開景點。請保留此瀏覽器的網站資料，才能繼續編輯。'}</small>
+ <small>儲存會同步更新公開景點，送達前請勿關頁。</small>
  <output role="status"></output>
  <div class="row"><button id="discard" type="button">取消</button><button class="primary" id="saveAlbum">儲存變更</button></div>
  </form>`)
@@ -111,7 +111,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft){
   if(busy||shots.length>8)return
   const title=form.elements.namedItem('title').value.trim()
   if(!title){status.textContent='請輸入景點名稱';return}
-  const author=form.elements.namedItem('author').value.trim()||(s.local?'我':'匿名攝影師')
+  const author=form.elements.namedItem('author').value.trim()||'匿名攝影師'
   const updated={...s,title,author,note:form.elements.namedItem('note').value.trim(),heading,lat:point.lat,lng:point.lng}
   const added=shots.filter(x=>x.original==null)
   const order=shots.map(x=>x.original??prior+added.indexOf(x))

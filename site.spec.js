@@ -1,7 +1,31 @@
 const testPort=Number(process.env.PHOTOMAP_TEST_PORT||4196),testUrl='http://127.0.0.1:'+testPort
 import {test,expect} from '@playwright/test'
 test.beforeEach(async({page})=>{await page.route('**/uploads.json',r=>r.fulfill({json:{url:''}}))})
+async function onlineLibrary(page){
+ const url='https://photomap-uploads.test.workers.dev',headers={'Access-Control-Allow-Origin':testUrl}
+ const images=new Map()
+ let item
+ await page.route('**/uploads.json',r=>r.fulfill({json:{url}}))
+ await page.route(url+'/health',r=>r.fulfill({headers,json:{ready:true}}))
+ await page.route(url+'/spots**',r=>r.fulfill({headers,json:item?[item]:[]}))
+ await page.route('https://raw.githubusercontent.com/**',r=>r.fulfill({body:images.get(r.request().url().split('/').pop().slice(0,-4)),contentType:'image/jpeg'}))
+ await page.route(url+'/upload',async r=>{
+  const req=r.request()
+  const form=await new Request(req.url(),{method:'POST',headers:req.headers(),body:req.postDataBuffer()}).formData()
+  const input=JSON.parse(form.get('spot')),photos=item?.photos||[]
+  for(const [i,file] of form.getAll('photo').entries()){
+   const id=crypto.randomUUID()
+   images.set(id,Buffer.from(await file.arrayBuffer()))
+   photos.push({id,camera:input.cameras[i]})
+  }
+  const {createHash}=await import('node:crypto')
+  item={...input,editHash:createHash('sha256').update(form.get('key')).digest('hex'),version:input.version+1,photos:input.order?.map(i=>photos[i])||photos}
+  return r.fulfill({headers,json:item})
+ })
+ return images
+}
 for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
+ await onlineLibrary(page)
  page.on('pageerror',e=>console.error(e.message))
  await page.setViewportSize({width,height:820})
  await page.route('https://api.github.com/**',r=>r.fulfill({json:['測試點','測試乙','測試丙'].map((name,i)=>({title:'[PhotoMap] '+name,number:i+1,user:{login:'test'},body:'PhotoMap: '+(25.05+i*.075)+', '+(121.45+i*.19)+'\n測試\n![pic](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)'}))}))
@@ -54,7 +78,7 @@ for(const width of [1280,390])test('map and swipe '+width,async({page})=>{
  await page.fill('#place','24.1,121.3');await page.click('#find')
  await expect(page.locator('#location')).toContainText('24.10000')
  await page.click('[value=public]')
- await expect(page.locator('dialog a.primary')).toHaveAttribute('href',/issues\/new/)
+ await expect(page.locator('#modal')).not.toBeVisible()
  await page.reload();await expect(page.locator('.themes [value=classic]')).toHaveAttribute('aria-pressed','true')
  await expect(page.locator('article')).toHaveCount(4)
  await page.click('#swipeTab')
@@ -118,9 +142,8 @@ test('queued upload survives reload, live conflict keeps draft and both addition
  await page.click('#progressPill')
  await expect(page.locator('#transfers')).toContainText('已送達')
  socket=null
- await page.reload()
- await expect(page.locator('#progressPill')).toBeVisible()
  done=true
+ await page.reload()
  await expect(page.locator('#progressPill')).toBeHidden({timeout:9000})
  await expect(page.locator('article')).toHaveCount(1)
  await page.click('.info')
@@ -141,6 +164,53 @@ test('queued upload survives reload, live conflict keeps draft and both addition
  await page.click('#saveAlbum')
  await expect.poll(()=>revision?.order).toEqual([0,2,1])
  await expect(page.locator('#progressPill')).toBeHidden()
+})
+
+for(const mode of ['quota','unavailable','no-key'])test('mobile storage fallback '+mode,async({page})=>{
+ await page.setViewportSize({width:390,height:844})
+ await page.addInitScript(mode=>{
+  if(mode==='quota')IDBObjectStore.prototype.put=()=>{throw new DOMException('Full','QuotaExceededError')}
+  else IDBFactory.prototype.open=()=>{throw new DOMException('Unavailable','SecurityError')}
+  if(mode==='no-key')Object.defineProperty(window,'localStorage',{get(){throw Error('blocked')}})
+ },mode)
+ const url='https://photomap-uploads.test.workers.dev'
+ const headers={'Access-Control-Allow-Origin':testUrl}
+ let sent=0,row
+ await page.routeWebSocket(url.replace('https','wss')+'/events',()=>{})
+ await page.route('**/uploads.json',r=>r.fulfill({json:{url}}))
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
+ await page.route('https://raw.githubusercontent.com/**',r=>r.fulfill({body:taggedJpeg(),contentType:'image/jpeg'}))
+ await page.route(url+'/health',r=>r.fulfill({headers,json:{ready:true,queue:true}}))
+ await page.route(url+'/spots**',r=>r.fulfill({headers,json:[]}))
+ await page.route(url+'/upload',async r=>{
+  sent++
+  const req=r.request()
+  const form=await new Request(req.url(),{method:'POST',headers:req.headers(),body:req.postDataBuffer()}).formData()
+  row=JSON.parse(form.get('spot'))
+  return r.fulfill({headers,status:202,json:{job:row.job}})
+ })
+ await page.route(url+'/job**',r=>r.fulfill({headers,json:{...row,version:1,photos:[{id:row.id}]}}))
+ await page.goto('/')
+ await page.click('#add')
+ await page.setInputFiles('#modal input[type=file]',{name:'test.jpg',mimeType:'image/jpeg',buffer:taggedJpeg()})
+ await page.fill('[name=title]','宮島')
+ await expect(page.locator('.submit button')).toHaveCount(1)
+ await expect(page.getByText('只存此裝置')).toHaveCount(0)
+ await page.press('[name=title]','Enter')
+ expect(sent).toBe(0)
+ await page.click('[value=public]')
+ await page.click('#progressPill')
+ await expect(page.locator('#transfers')).toBeVisible()
+ if(mode==='no-key'){
+  await expect(page.locator('#transfers')).toContainText('尚未公開')
+  expect(sent).toBe(0)
+  return
+ }
+ await expect(page.locator('#transfers')).toContainText('已送達')
+ await expect(page.locator('#transfers')).toContainText('已全部完成',{timeout:9000})
+ await expect(page.locator('article')).toContainText('宮島')
+ expect(row.camera.iso).toBe(400)
+ expect(sent).toBe(1)
 })
 
 function taggedJpeg(){
@@ -180,14 +250,13 @@ test('GPS, exposure data and public submission round trip',async({page})=>{
  await page.waitForTimeout(750)
  await page.screenshot({path:'test-results/exif.png'})
  await page.click('[value=public]')
- const params=new URL(await page.locator('dialog a.primary').getAttribute('href')).searchParams
- expect(params.get('body')).toContain('PhotoMap: 25.100000, 121.650000')
- issues=[{title:params.get('title'),body:params.get('body')+'![pic](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)',number:12,user:{login:'test'}}]
+ await expect(page.locator('#status')).toContainText('無法連線')
+ issues=[{title:'[PhotoMap] 測試照片',body:'PhotoMap: 25.100000, 121.650000\n測試\nPhotoMap-EXIF: {"aperture":2.8,"seconds":0.004,"iso":400,"mm":35}\n![pic](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)',number:12,user:{login:'test'}}]
  await page.reload()
- await expect(page.locator('article')).toHaveCount(2)
+ await expect(page.locator('article')).toHaveCount(1)
  await page.click('#swipeTab')
  await expect(page.locator('.card-settings')).toContainText('f/2.8 · 1/250 s · ISO 400 · 35 mm')
- for(const origin of ['僅此裝置','社群投稿']){
+ for(const origin of ['社群投稿']){
   await page.click('#card')
   await expect(page.locator('#modal')).toContainText(origin)
   await expect(page.locator('#details dd')).toHaveText(fields)
@@ -244,7 +313,7 @@ test('anonymous submission with simulated GitHub and rate limit',async({page})=>
  await page.click('#acceptPos')
  await page.click('[value=public]')
  await expect(page.locator('#modal')).toContainText('每分鐘最多 3 次')
- await page.click('#retry')
+ await page.click('[value=public]')
  await expect(page.locator('#modal')).not.toBeVisible()
  expect(items).toHaveLength(1)
  expect(items[0].camera.iso).toBe(400)
@@ -305,6 +374,7 @@ test('anonymous submission with simulated GitHub and rate limit',async({page})=>
 
 
 for(const width of [1360,390])test('studio '+width,async({page})=>{
+ await onlineLibrary(page)
  await page.setViewportSize({width,height:880})
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
  await page.goto('/')
@@ -354,7 +424,7 @@ for(const width of [1360,390])test('studio '+width,async({page})=>{
 
 test('six-photo landscape with touch gestures',async({browser})=>{
  const page=await browser.newPage({hasTouch:true,isMobile:true,viewport:{width:375,height:810}})
- await page.route('**/uploads.json',r=>r.fulfill({json:{url:''}}))
+ const images=await onlineLibrary(page)
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
  await page.goto(testUrl+'/')
  await page.tap('#add')
@@ -380,7 +450,7 @@ test('six-photo landscape with touch gestures',async({browser})=>{
  const img=page.locator('#card img').last()
  const result=await img.evaluate(im=>({w:im.naturalWidth,h:im.naturalHeight,data:im.src.split(',')[1]}))
  expect(result.w/result.h).toBeCloseTo(1.91,2)
- expect(jpeg(Buffer.from(result.data,'base64')).size).toBeLessThanOrEqual(2097152)
+ expect(jpeg([...images.values()][0]).size).toBeLessThanOrEqual(2097152)
  await page.close()
 })
 
@@ -400,6 +470,7 @@ async function dragPin(page,dx,dy,selector='#fineMap'){
  expect(Math.abs(after.y-before.y-dy)).toBeLessThan(2)
 }
 test('refine position, aim, cancel and save',async({page})=>{
+ await onlineLibrary(page)
  await page.setViewportSize({width:390,height:840})
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
  await page.goto('/')
@@ -438,7 +509,8 @@ test('refine position, aim, cancel and save',async({page})=>{
  await expect(page.locator('#location')).toContainText(chosen)
  await expect(page.locator('#location')).toContainText('89°')
  await page.fill('[name=title]','臺北 101 機位')
- await page.click('.submit button:first-child')
+ await page.click('[value=public]')
+ await expect(page.locator('#modal')).not.toBeVisible()
  await page.reload()
  await page.click('#swipeTab')
  await page.click('#card')
@@ -446,6 +518,9 @@ test('refine position, aim, cancel and save',async({page})=>{
  await page.click('#viewPoint')
  await expect(page.locator('#readout')).toHaveText(chosen)
  await expect(page.locator('#fineMap .tripod span')).toBeVisible()
+ await page.keyboard.press('Escape')
+ await page.click('#editSpot')
+ await page.click('#changeLocation')
  await dragPin(page,0,33)
  const changed=await page.innerText('#readout')
  expect(changed).not.toBe(chosen)
@@ -466,7 +541,8 @@ test('no default pins or swipe cards',async({page})=>{
 })
 
 
-test('local album survives reload and retains all photos',async({page})=>{
+test('online album survives reload and retains all photos',async({page})=>{
+ await onlineLibrary(page)
  await page.setViewportSize({width:390,height:840})
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
  await page.goto('/')
