@@ -1,0 +1,12 @@
+#search,.place-search{position:relative}
+#search:has(.location-results:not([hidden])),.place-search:has(.location-results:not([hidden])){z-index:1050}
+.location-results{position:absolute;left:0;right:0;top:calc(100% + 6px);background:#fff;border-radius:16px;overflow:auto;max-height:min(46dvh,365px);box-shadow:0 8px 36px #0002,0 0 0 1px #0001;overscroll-behavior:contain;text-align:left}
+.location-results p{margin:0;color:#696970;font-size:13px;padding:12px 16px}
+.location-results button{display:block;text-align:left;border-radius:0;width:100%;padding:12px 16px;background:#fff;color:#171719;white-space:normal;border-top:1px solid #0000000e;line-height:1.4;overflow-wrap:anywhere}
+.location-results button:is(:focus,:hover){background:#f1f4fa}
+.location-results strong,.location-results small{display:block}
+.location-results small{font-size:12px;color:#64646b;margin-top:3px}
+#list .more,.done .more{width:100%;padding:13px;margin:8px 0 20px;background:#f3f3f6;border-radius:14px}
+.leaflet-popup-content .here{margin-top:10px;padding:10px 15px}
+#place{flex:1;min-width:0}
+.place-search{flex-wrap:nowrap}

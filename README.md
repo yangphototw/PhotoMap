@@ -14,7 +14,7 @@
 
 使用 Node 24，依序執行 `npm ci`、`npm run dev`。發布前執行 `npm run build` 和 `npm test`，測試使用本機 Edge 和模擬的 GitHub 回應。將 docs 與原始碼一起推送至 main，GitHub Pages 從 /docs 發布。
 
-地圖由 OpenStreetMap 提供，地名查詢使用 Photon。搜尋地名時會傳送查詢文字與地圖中心。
+地圖由 OpenStreetMap 提供，地名查詢使用 Photon。搜尋地名時會傳送查詢文字與地圖中心。地圖與上傳表單均可搜尋台灣門牌、地標、Google Maps 連結或座標。短網址僅解析 maps.app.goo.gl 對 Google 地圖的直接轉址，請核對候選結果並微調實際拍攝位置。
 
 ## 地圖主題
 
@@ -30,7 +30,7 @@
 
 ### 正式站儲存管理
 
-網站使用 Cloudflare SQLite Durable Object（PhotoLibrary）保存景點、編輯驗證值、Drive 檔案對照與累計用量，依序處理上傳。照片上限 1,000,000,000,000 bytes，以 JPEG 位元組數計算，未預先占用 Drive。每 10,000 張分資料夾，請勿手動移動、替換或分享檔案。上傳中斷時已預扣的容量會保留，避免超額；請由管理員比對後處理。滿額或授權失效時無法新增照片。網站仍會讀完整份分頁清單，大型圖庫另需對地圖做範圍查詢。
+網站使用 Cloudflare SQLite Durable Object（PhotoLibrary）保存景點、編輯驗證值、Drive 檔案對照與累計用量，依序處理上傳。照片上限 1,000,000,000,000 bytes，以 JPEG 位元組數計算，未預先占用 Drive。每 10,000 張分資料夾，請勿手動移動、替換或分享檔案。上傳中斷時已預扣的容量會保留，避免超額；請由管理員比對後處理。滿額或授權失效時無法新增照片。地圖與滑卡透過 Worker 取得 Drive 預覽圖，詳情讀取完整 JPEG。圖庫超過 200 筆時依地圖範圍、景點名稱或已選景點編號查詢，按需取得下一頁。
 
 管理員用戶端只使用 drive.file。重新授權使用相同的 Google Cloud 專案及桌面用戶端，將下載的 JSON 置於 Windows 下載資料夾，設定環境變數 PHOTOMAP_OWNER 為管理帳戶信箱後執行 node worker/connect-drive.mjs，於本機瀏覽器開啟顯示的網址並授權。程式只向 Wrangler 傳送 DRIVE_OWNER，不要提交 JSON、權杖或工作階段資料。使用 npx wrangler deploy --keep-vars 發布。第一次啟用會從舊 GitHub index.json 匯入，背景逐筆複製 JPEG，不刪舊檔。啟用後以 SQLite 為準，請勿還原舊版 Worker 寫入 GitHub。
 

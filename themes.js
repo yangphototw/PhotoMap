@@ -4,7 +4,7 @@ import {Converter} from 'opencc-js/cn2t'
 
 // The Leaflet frontend uses the global Leaflet namespace.
 window.L = L
-const traditional = Converter({from:'cn',to:'tw'})
+export const traditional = Converter({from:'cn',to:'tw'})
 export function placeName(p){
  return p['name:zh-Hant'] || p['name:zh-TW'] ||
    traditional(p['name:zh'] || p['name:zh-Hans'] || '') || p.name || p['name:en'] || ''

@@ -116,6 +116,20 @@ export default {
    const path=new URL(req.url).pathname
    const library=env.LIBRARY?.get(env.LIBRARY.idFromName('public-v1'))
    if(path==='/health')return reply({ready:library?!!env.DRIVE_OWNER:!!env.PHOTOS_TOKEN,clientId:config(env),storage:library?'drive':'github'})
+   if(path==='/maps-link'&&req.method==='GET'){
+    check(req.headers.get('origin')===site,'來源不符',403)
+    const code=new URL(req.url).searchParams.get('code')
+    check(code&&/^[A-Za-z0-9_-]{5,80}$/.test(code),'網址格式不符')
+    const key=new Request('https://maps.app.goo.gl/'+code)
+    const cached=await caches.default.match(key)
+    if(cached)return cached
+    const redirect=await fetch(key,{redirect:'manual',signal:AbortSignal.timeout(5000)})
+    const dest=new URL(redirect.headers.get('location')||'about:blank')
+    check(dest.protocol==='https:'&&/^(?:www\.|maps\.)?google\.com(?:\.tw)?$/.test(dest.hostname)&&dest.pathname.startsWith('/maps'),'短網址無法定位')
+    const response=Response.json({url:dest.href},{headers:{...headers,'Cache-Control':'public,max-age=86400'}})
+    await caches.default.put(key,response.clone())
+    return response
+   }
    if(['/login','/logout','/preferences'].includes(path)){
     check(req.headers.get('origin')===site,'來源不符',403)
     return await preferences(req,env,path,headers)
@@ -123,17 +137,19 @@ export default {
    if(library&&req.method==='GET'&&path.startsWith('/photo/')){
     const id=path.slice(7)
     check(idPattern.test(id),'找不到照片',404)
-    const cacheKey=new Request(new URL(path,req.url))
+    const view=new URL(req.url).searchParams.get('view')||'full'
+    check(['thumb','card','full'].includes(view),'尺寸無效')
+    const cacheKey=new Request(new URL(path+'?view='+view,req.url))
     const cached=await caches.default.match(cacheKey)
     if(cached)return cached
-    const photo=await library.fetch('https://internal/photo?id='+id)
+    const photo=await library.fetch('https://internal/photo?id='+id+'&view='+view)
     if(photo.ok)await caches.default.put(cacheKey,photo.clone()).catch(()=>{})
     return photo
    }
    if(library&&path==='/spots'&&req.method==='GET'){
     const cursor=new URL(req.url).searchParams.get('before')||''
     check(/^\d{0,15}$/.test(cursor),'分頁無效')
-    const result=await library.fetch('https://internal/spots?before='+cursor)
+    const result=await library.fetch('https://internal/spots'+new URL(req.url).search)
     return new Response(result.body,{status:result.status,headers:{...headers,'Content-Type':'application/json','Access-Control-Expose-Headers':'X-Next','X-Next':result.headers.get('X-Next')||''}})
    }
    if(path==='/spots'&&req.method==='GET'){

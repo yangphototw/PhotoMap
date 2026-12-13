@@ -12,6 +12,7 @@ export class PhotoLibrary {
   this.env=env
   this.tail=Promise.resolve()
   this.run('CREATE TABLE IF NOT EXISTS spots(seq INTEGER PRIMARY KEY, id TEXT UNIQUE, data TEXT NOT NULL)')
+  this.run("CREATE INDEX IF NOT EXISTS latitude ON spots(json_extract(data,'$.lat'),json_extract(data,'$.lng'))")
   this.run('CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, remote TEXT, size INTEGER, published INTEGER)')
   this.run('CREATE TABLE IF NOT EXISTS folders(n INTEGER PRIMARY KEY, remote TEXT)')
   this.run('CREATE TABLE IF NOT EXISTS usage(bytes INTEGER, count INTEGER)')
@@ -172,7 +173,22 @@ export class PhotoLibrary {
    if(u.pathname==='/photo'){
     const photo=this.one('SELECT remote FROM media WHERE id=? AND published=1',u.searchParams.get('id'))
     requireOK(photo?.remote,'找不到照片',404)
-    const res=await this.drive(api+'/'+encodeURIComponent(photo.remote)+'?alt=media')
+    const target=api+'/'+encodeURIComponent(photo.remote)
+    const view=u.searchParams.get('view')
+    if(view==='thumb'||view==='card'){
+     try{
+      const info=await this.drive(target+'?fields=thumbnailLink')
+      const link=new URL((await info.json()).thumbnailLink)
+      requireOK(link.protocol==='https:'&&/^lh\d+\.googleusercontent\.com$/.test(link.hostname))
+      if(/=s\d+$/.test(link.pathname))link.pathname=link.pathname.replace(/=s\d+$/,view==='card'?'=s960':'=s200')
+      else requireOK(view==='thumb')
+      const preview=await this.drive(link,{redirect:'manual'})
+      const type=preview.headers.get('Content-Type')
+      requireOK(['image/jpeg','image/webp','image/png'].includes(type))
+      return new Response(preview.body,{headers:{'Content-Type':type,'Cache-Control':'public,max-age=604800','Access-Control-Allow-Origin':'*'}})
+     }catch{/* Drive may still be preparing its thumbnail. */}
+    }
+    const res=await this.drive(target+'?alt=media')
     requireOK(res.headers.get('Content-Type')?.startsWith('image/jpeg'))
     return new Response(res.body,{headers:{'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'public,max-age=86400','Access-Control-Allow-Origin':'*'}})
    }
@@ -183,7 +199,25 @@ export class PhotoLibrary {
      this.serial(()=>this.refreshClaims()).catch(()=>{})
     }
     const cursor=Number(u.searchParams.get('before'))||Number.MAX_SAFE_INTEGER
-    const page=this.run('SELECT seq,data FROM spots WHERE seq<? ORDER BY seq DESC LIMIT 201',cursor)
+    const filters=['seq<?'],args=[cursor]
+    if(u.searchParams.has('bounds')){
+     const limits=u.searchParams.get('bounds').split(',').map(Number)
+     requireOK(limits.length===4&&limits.every(Number.isFinite),'範圍無效',400)
+     filters.push("json_extract(data,'$.lat') BETWEEN ? AND ? AND json_extract(data,'$.lng') BETWEEN ? AND ?")
+     args.push(...limits)
+    }
+    if(u.searchParams.has('ids')){
+     const ids=u.searchParams.get('ids').split(',')
+     requireOK(ids.length<=80&&ids.every(id=>uuid.test(id)),'編號無效',400)
+     filters.push('id IN (SELECT value FROM json_each(?))')
+     args.push(JSON.stringify(ids))
+    }
+    const q=u.searchParams.get('q')?.trim().slice(0,80)
+    if(q){
+     filters.push("instr(replace(lower(json_extract(data,'$.title')||' '||json_extract(data,'$.author')),'臺','台'),?)>0")
+     args.push(q.toLowerCase().replaceAll('臺','台'))
+    }
+    const page=this.run('SELECT seq,data FROM spots WHERE '+filters.join(' AND ')+' ORDER BY seq DESC LIMIT 201',...args)
     const headers=page.length>200?{'X-Next':String(page[199].seq)}:{}
     return Response.json(page.slice(0,200).map(x=>JSON.parse(x.data)),{headers})
    }

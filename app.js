@@ -47,10 +47,10 @@ import {base} from './themes.js'
 base(map,true)
 L.control.zoom({position:'bottomright',zoomInTitle:'放大',zoomOutTitle:'縮小'}).addTo(map)
 function pin(s,count){
- return L.divIcon({className:'pin',iconSize:[64,64],html:`<img src="${s.img}" alt="${safe(s.title)}">${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
+ return L.divIcon({className:'pin',iconSize:[64,64],html:`<img decoding="async" src="${s.thumb||s.img}" alt="${safe(s.title)}">${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
 }
 const pins=new MarkerClusterGroup({maxClusterRadius:82,animate:false,iconCreateFunction:g=>pin(g.getAllChildMarkers()[0].options.spot,g.getChildCount())}).addTo(map)
-const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,s.local||owned.has(s.id)][filter]&&[s.title,s.area,s.author].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))
+const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,s.local||owned.has(s.id)][filter]&&[s.title,s.area,s.author].join(' ').toLowerCase().replaceAll('臺','台').includes(query.value.trim().toLowerCase().replaceAll('臺','台')))
 function fit(items=visible()){if(items.length)map.fitBounds(items.map(pos),{padding:[54,78],maxZoom:14})}
 const controls=L.control({position:'topright'})
 controls.onAdd=()=>{
@@ -72,16 +72,23 @@ function render(){
  if(!deck.hidden){if(!busy)swipe();icons();return}
  const items=visible()
  $('#filters').innerHTML=['全部','想去','略過','我的上傳'].map((n,i)=>`<button class="${i===filter?'active':''}">${i===1?icon('heart'):''}${n}</button>`).join('')
- $('#filters').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{filter=i;query.value='';render();fit()})
- $('#summary').innerHTML=`<strong>攝影景點</strong><small>${items.length} 個地點</small>`
- $('#list').innerHTML=items.map(s=>`<article><img loading="lazy" src="${s.img}" alt=""><button class="info"><strong>${safe(s.title)}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
+ $('#filters').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{filter=i;query.value='';render();fit();scheduleMap()})
+ $('#summary').innerHTML=`<strong>攝影景點</strong><small>${items.length} 個地點${nextPage?" · 尚有更多":""}</small>`
+ $('#list').innerHTML=items.map(s=>`<article><img loading="lazy" decoding="async" src="${s.thumb||s.img}" alt=""><button class="info"><strong>${safe(s.title)}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
  pins.clearLayers()
- items.forEach((s,i)=>{
+ const markers=items.map((s,i)=>{
   const row=$('#list').children[i]
   row.onclick=()=>detail(s)
   row.lastChild.onclick=e=>{e.stopPropagation();choose(s,choices[s.id]===1?0:1)}
-  pins.addLayer(L.marker(pos(s),{spot:s,icon:pin(s),title:s.title}).on('click',()=>detail(s)))
+  return L.marker(pos(s),{spot:s,icon:pin(s),title:s.title}).on('click',()=>detail(s))
  })
+ pins.addLayers(markers)
+ if(nextPage){
+  const button=document.createElement('button')
+  button.className='more';button.textContent='載入更多景點'
+  button.onclick=()=>refreshCommunity(true)
+  $('#list').append(button)
+ }
  $('#mobileList').innerHTML=`${icon('layers')} 景點列表 <span>${items.length}</span>`
  icons()
 }
@@ -156,7 +163,9 @@ function page(explore){
  $('#swipeTab').classList.toggle('selected',explore)
  $('main').classList.remove('show')
  map.invalidateSize()
+ mapSearch.close()
  render()
+ if(large)refreshCommunity(false,true)
 }
 $('#mapTab').onclick=()=>{page(false);fit()}
 $('#swipeTab').onclick=()=>page(true)
@@ -174,11 +183,17 @@ function swipe(){
   return
  }
  const left=all().filter(s=>!choices[s.id]),s=left[0]
- deck.innerHTML=`<div class="progress">還有 ${left.length} 個景點 <button id="saved">♥ 想去 ${all().filter(x=>choices[x.id]===1).length}</button></div>
- ${s?`<div class="stack">${left[1]?`<div class="under"><img src="${left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.img}"><img draggable="false" src="${s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
+ deck.innerHTML=`<div class="progress">還有 ${left.length}${nextPage?'+':''} 個景點 <button id="saved">♥ 想去 ${Object.values(choices).filter(value=>value===1).length}</button></div>
+ ${s?`<div class="stack">${left[1]?`<div class="under"><img src="${left[1].card||left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}${icon('camera')} ${safe(s.author)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
  <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
  $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
  $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();selectChoice(id,v);render()}
+ if(!s&&nextPage){
+  const done=deck.querySelector('.done')
+  done.innerHTML='<h2>這一批看完了</h2><button class="primary" id="continueDeck">繼續探索</button>'
+  $('#continueDeck').onclick=()=>refreshCommunity(true)
+  return
+ }
  if(!s){$('#review').onclick=()=>{if(confirm('清除目前已載入景點的想去與略過紀錄，重新開始？')){resetChoices(all().map(s=>s.id));historyStack=[];render()}};return}
  const card=$('#card')
  const under=$('.under')
@@ -195,25 +210,28 @@ document.onkeydown=e=>{if(document.querySelector('dialog[open]')||deck.hidden||b
 
 
 function valid(lat,lng){return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180}
-async function locate(text,m){
- const pair=text.match(/(?:^|@|[?&](?:q|query)=)(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)/)||text.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/)
- if(pair&&valid(+pair[1],+pair[2]))return [+pair[1],+pair[2]]
- if(!text||text.startsWith('http'))throw Error('請輸入地名或緯度、經度')
- const {lat,lng}=m.getCenter()
- const r=await fetch(`https://photon.komoot.io/api/?limit=1&lat=${lat}&lon=${lng}&q=${encodeURIComponent(text)}`,{signal:AbortSignal.timeout(7500)})
- const p=(await r.json()).features[0]
- if(!p)throw Error('找不到這個地點')
- return p.geometry.coordinates.reverse()
-}
-query.oninput=render
-$('#search').onsubmit=async e=>{
- e.preventDefault()
- try{
- const p=visible().length?null:await locate(query.value.trim(),map)
- if(p){query.value='';filter=0;render();map.setView(p,15);L.popup().setLatLng(p).setContent(coords(map.getCenter())).openOn(map)}
- else fit()
+import {locationSearch} from './search.js'
+let selectedPoint=false
+const mapSearch=locationSearch(query,$('#search'),map,item=>{
+ if(item.spot){detail(item.spot);return}
+ query.value='';filter=0;selectedPoint=true
+ render()
  $('main').classList.remove('show');query.blur()
- }catch{toast('找不到地點，請試試其他名稱或座標')}
+ map.setView(item.point,item.approx?16:18,{animate:false})
+ const content=document.createElement('div')
+ const label=document.createElement('strong')
+ label.textContent=item.title
+ const btn=document.createElement('button')
+ btn.className='primary here';btn.textContent='在這裡新增景點'
+ btn.onclick=()=>{map.closePopup();upload(null,L.latLng(item.point),item.direct?'':item.title,true)}
+ content.append(label,document.createElement('br'),document.createTextNode(item.approx?'附近位置，可再微調':item.detail),btn)
+ L.popup({autoPanPaddingTopLeft:[20,130]}).setLatLng(item.point).setContent(content).openOn(map)
+},()=>visible().slice(0,3).map(s=>({title:s.title,detail:'拾景 · '+(s.area||coords(s)),spot:s})))
+query.oninput=()=>{render();scheduleMap()}
+$('#search').onsubmit=e=>{
+ e.preventDefault()
+ if(!query.value.trim()){mapSearch.close();fit();return}
+ mapSearch.run()
 }
 const db=new Promise((resolve,reject)=>{
  const req=indexedDB.open('photomap',1)
@@ -229,14 +247,14 @@ async function save(s,remove=false){
  mine=mine.filter(x=>x.id!==s.id)
  if(!remove)mine.unshift(s)
 }
-function upload(files,p=map.getCenter()){
+function upload(files,p=map.getCenter(),suggested='',picked=false){
  dialog(`<form id="upload">
  <div class="upload-title"><h2>新增景點</h2><button type="button" id="nextStep">填寫地點 ${icon('arrow-right')}</button></div>
  ${studio}
  <section class="fields">
  <h3>景點資訊</h3>
  <input name="title" required maxlength="60" placeholder="景點名稱" aria-label="景點名稱">
- <div class="row"><input id="place" placeholder="搜尋地名、座標或地圖網址" aria-label="定位方式"><button type="button" id="find">定位</button></div>
+ <div class="row place-search"><input id="place" autocomplete="off" placeholder="地址、地標或 Google 地圖連結" aria-label="定位方式"><button type="button" id="find">搜尋</button></div>
  <div id="mini"></div><div class="location-row"><small id="location"></small><button type="button" id="refine">微調位置與方向</button></div>
  <small id="status" role="status">選擇照片後自動讀取 GPS，也可以在地圖上點選位置。</small>
  <div id="metadata" hidden></div>
@@ -262,10 +280,18 @@ function upload(files,p=map.getCenter()){
   $('#location').textContent=precise(marker.getLatLng())+(heading==null?'':'\n'+headingText(heading))
  }
  mini.on('click',e=>set(e.latlng));marker.on('dragend',()=>set(marker.getLatLng()));set(p,12,false)
- $('#find').onclick=async()=>{try{
-  const point=await locate($('#place').value.trim(),mini)
-  if(form.isConnected)set(point,16)
- }catch{status.textContent='定位失敗，請點地圖或填入緯度、經度'}}
+ const place=$('#place'),titleInput=form.elements.namedItem('title')
+ titleInput.value=suggested.slice(0,60)
+ if(picked){set(p,18);status.textContent='使用剛才選定的位置，可拖動標記微調。'}
+ const lookup=locationSearch(place,place.parentNode,mini,item=>{
+  set(item.point,item.approx?16:18)
+  if(!item.direct){
+   place.value=item.title
+   if(!titleInput.value)titleInput.value=item.title.slice(0,60)
+  }
+  status.textContent=item.approx?'已移到附近，請拖動標記確認實際機位。':'已定位，可拖動標記微調機位。'
+ })
+ $('#find').onclick=lookup.run
  $('#place').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#find').click()}}
  $('#nextStep').onclick=()=>form.elements.namedItem('title').scrollIntoView({behavior:'smooth',block:'start'})
  const editor=createEditor(form,(shot,count,loading)=>{
@@ -291,7 +317,7 @@ function upload(files,p=map.getCenter()){
   metadata.innerHTML=(count>1?'<small>組圖以第一張的定位與拍攝資訊為準</small>':'')+settings(first.camera)
   icons()
  })
- modal.addEventListener('close',()=>{mini.remove();editor.dispose()},{once:true})
+ modal.addEventListener('close',()=>{lookup.dispose();mini.remove();editor.dispose()},{once:true})
  if(files)editor.add(files)
  form.onsubmit=async e=>{
   e.preventDefault()
@@ -372,16 +398,57 @@ async function sync(){
  }
  if(JSON.stringify(items)!==JSON.stringify(shared)){
  shared=items;render()
- if(!modal.open&&deck.hidden)fit()
+ if(!modal.open&&deck.hidden&&!selectedPoint&&!large)fit()
  }
  $('#summary').title='已同步 GitHub'
  }catch{toast('GitHub 暫時無法同步，仍可瀏覽本機景點')}
  finally{syncing=false}
 }
-async function refreshCommunity(){
+let large=false,nextPage='',scope='',controller,updateTimer,loading=false
+function scheduleMap(){
+ if(!large||!deck.hidden)return
+ clearTimeout(updateTimer)
+ updateTimer=setTimeout(()=>refreshCommunity(false,true),320)
+}
+map.on('moveend',scheduleMap)
+function scopeParams(){
+ if(!large||!deck.hidden)return {}
+ const q=query.value.trim().slice(0,80)
+ if(filter)return {ids:[...(filter===3?owned:Object.keys(choices).filter(id=>choices[id]===(filter===1?1:-1)))].filter(id=>id.length===36)}
+ if(q&&!/^https?:/i.test(q))return {q}
+ const area=map.getBounds().pad(.15)
+ return {bounds:[area.getSouth(),area.getNorth(),area.getWest(),area.getEast()].map(n=>n.toFixed(5)).join(',')}
+}
+async function refreshCommunity(more=false,force=false){
  if(!endpoint||document.hidden)return
+ const params=scopeParams(),key=JSON.stringify(params)
+ if(more&&(!nextPage||loading||key!==scope))return
+ if(large&&!force&&!more&&key===scope&&(loading||community.length>200||!deck.hidden))return
+ if(force&&!more&&scope===key&&large){
+  if(loading){controller?.abort();loading=false}
+  return
+ }
+ controller?.abort()
+ const current=controller=new AbortController()
+ const timeout=setTimeout(()=>current.abort(),12000)
+ loading=true
  try{
-  const rows=await recent()
+  let result
+  if(params.ids){
+   const offset=more?Number(nextPage):0,ids=params.ids.slice(offset,offset+80)
+   result=ids.length?await recent({ids:ids.join(',')},current.signal):{rows:[]}
+   result.next=offset+80<params.ids.length?String(offset+80):''
+  }else result=await recent(more?{...params,before:nextPage}:params,current.signal)
+  if(controller!==current||current.signal.aborted)return
+  const firstLarge=!large&&!!result.next
+  if(firstLarge)large=true
+  const rows=result.rows
+  const previous=nextPage
+  scope=key;nextPage=result.next
+  if(more){
+   const seen=new Set(community.map(s=>s.id))
+   rows.splice(0,rows.length,...community,...rows.filter(s=>!seen.has(s.id)))
+  }
   for(const [key,p] of pending){
    if(rows.some(row=>row.id===key&&row.version>=p.row.version)||p.until<Date.now())pending.delete(key)
    else{
@@ -390,12 +457,16 @@ async function refreshCommunity(){
     rows.unshift(p.row)
    }
   }
-  if(JSON.stringify(rows)!==JSON.stringify(community)){
+  if(previous!==nextPage||JSON.stringify(rows)!==JSON.stringify(community)){
+   const initial=community.length===0&&!large
    community=rows
    render()
-   if(!modal.open&&deck.hidden&&map.getZoom()<=11)fit()
+   if((initial||firstLarge)&&!selectedPoint&&!modal.open&&deck.hidden&&map.getZoom()<=11)fit()
+   if(firstLarge)scheduleMap()
+   if(filter&&large&&force&&!more&&deck.hidden&&!modal.open)fit()
   }
- }catch{toast('社群照片暫時無法更新')}
+ }catch{if(controller===current)toast('社群照片暫時無法更新')}
+ finally{clearTimeout(timeout);if(controller===current)loading=false}
 }
 async function init(){
  initStorage(reset=>{if(reset){historyStack=[];if(modal.open)modal.close()}render()},all)
@@ -409,9 +480,13 @@ async function init(){
  window.addEventListener('online',()=>{last=0;sync();if(!endpoint||!googleClient)reconnect();else refreshCommunity()})
  setInterval(()=>{if(!document.hidden&&navigator.onLine&&!endpoint)reconnect()},60000)
  await Promise.all([sync(),reconnect()])
- const spot=all().find(s=>s.id===new URLSearchParams(location.search).get('spot'))
+ const direct=new URLSearchParams(location.search).get('spot')
+ let spot=all().find(s=>s.id===direct)
+ if(!spot&&endpoint&&/^[a-f0-9-]{36}$/.test(direct)){
+  try{spot=(await recent({ids:direct})).rows.find(s=>s.id===direct)}catch{}
+ }
  if(spot&&!modal.open)detail(spot)
- setInterval(sync,120000);setInterval(refreshCommunity,20000);window.onfocus=()=>{sync();refreshCommunity()}
+ setInterval(sync,120000);setInterval(()=>refreshCommunity(),60000);window.onfocus=()=>{sync();refreshCommunity()}
 }
 init()
 
