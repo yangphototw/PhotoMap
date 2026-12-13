@@ -6,6 +6,7 @@ import './style.css'
 import {createIcons,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
 import {studio,createEditor} from './editor.js'
 import './polish.css'
+import {postMarkup,sharingFields,setupSharing,related,setupPortfolio,places,placeKey} from './exhibition.js'
 import {igField,setupIG,credit,rememberIG} from './credit.js'
 import {profileKey,choices,selectChoice,resetChoices,initStorage,updateStorage,configureStorage} from './preferences.js'
 import {adjust,positionIcon,precise,headingText,placementOptions} from './position.js'
@@ -51,6 +52,7 @@ L.control.zoom({position:'bottomright',zoomInTitle:'放大',zoomOutTitle:'縮小
 function pin(s,count){
  return L.divIcon({className:'pin',iconSize:[64,64],html:`<img decoding="async" src="${s.thumb||s.img}" alt="${safe(s.title)}">${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
 }
+const portfolio=setupPortfolio(detail,pin,toast)
 const pins=new MarkerClusterGroup({maxClusterRadius:82,animate:false,iconCreateFunction:g=>pin(g.getAllChildMarkers()[0].options.spot,g.getChildCount())}).addTo(map)
 const visible=()=>all().filter(s=>[true,choices[s.id]===1,choices[s.id]===-1,owned.has(s.id)][filter]&&[s.title,s.area,s.author,s.instagram?'@'+s.instagram:''].join(' ').toLowerCase().replaceAll('臺','台').includes(query.value.trim().toLowerCase().replaceAll('臺','台')))
 function fit(items=visible()){if(items.length)map.fitBounds(items.map(pos),{padding:[54,78],maxZoom:14})}
@@ -72,17 +74,18 @@ function choose(s,value){
 function render(){
  updateStorage()
  if(!deck.hidden){if(!busy)swipe();icons();return}
- const items=visible()
+ const groups=places(visible())
+ const items=groups.map(group=>group[0])
  $('#filters').innerHTML=['全部','想去','略過','我的上傳'].map((n,i)=>`<button class="${i===filter?'active':''}">${i===1?icon('heart'):''}${n}</button>`).join('')
  $('#filters').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{filter=i;query.value='';render();fit();scheduleMap()})
  $('#summary').innerHTML=`<strong>攝影景點</strong><small>${items.length} 個地點${nextPage?" · 尚有更多":""}</small>`
- $('#list').innerHTML=items.map(s=>`<article><img loading="lazy" decoding="async" src="${s.thumb||s.img}" alt=""><div class="spot-text"><button class="info"><strong>${safe(s.title)}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button>${credit(s)}</div><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
+ $('#list').innerHTML=items.map((s,i)=>`<article><img loading="lazy" decoding="async" src="${s.thumb||s.img}" alt=""><div class="spot-text"><button class="info"><strong>${safe(s.title)}${groups[i].length>1?' · '+groups[i].length+' 組作品':''}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button>${credit(s)}</div><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
  pins.clearLayers()
  const markers=items.map((s,i)=>{
   const row=$('#list').children[i]
   row.onclick=e=>{if(!e.target.closest("a"))detail(s)}
   row.lastChild.onclick=e=>{e.stopPropagation();choose(s,choices[s.id]===1?0:1)}
-  return L.marker(pos(s),{spot:s,icon:pin(s),title:s.title}).on('click',()=>detail(s))
+  return L.marker(pos(s),{spot:s,icon:pin(s,groups[i].length>1?groups[i].length:0),title:s.title}).on('click',()=>detail(s))
  })
  pins.addLayers(markers)
  if(nextPage){
@@ -119,12 +122,13 @@ function detail(s,selected=0){
  <button id="viewPoint">${icon('map-pin')}查看拍攝位置${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
  <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  <button id="copy">${icon('copy')}分享</button></div>
- <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
+ <section id="related"></section><p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
+ related($('#related'),s,row=>detail(row),row=>upload(null,L.latLng(row.lat,row.lng),row.title,false,placeKey(row)),portfolio)
  $('.hero').dataset.spot=s.id
  $('.hero').dataset.version=s.version||0
  $('#viewPoint').onclick=()=>adjust(pos(s),s.heading,null)
- if($('#editSpot'))$('#editSpot').onclick=()=>editAlbum(s,dialog,detail,commitAlbum,false)
- if($('#appendPhotos'))$('#appendPhotos').onclick=()=>editAlbum(s,dialog,detail,commitAlbum,true)
+ if($('#editSpot'))$('#editSpot').onclick=()=>editAlbum(s,dialog,detail,commitAlbum,false,null,all())
+ if($('#appendPhotos'))$('#appendPhotos').onclick=()=>editAlbum(s,dialog,detail,commitAlbum,true,null,all())
  if($('#claim'))$('#claim').onclick=()=>claim(s,dialog)
  let i=selected
  const step=d=>{
@@ -233,9 +237,10 @@ $('#search').onsubmit=e=>{
  if(!query.value.trim()){mapSearch.close();fit();return}
  mapSearch.run()
 }
-function upload(files,p=map.getCenter(),suggested='',picked=false){
+function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
  dialog(`<form id="upload">
  <div class="upload-title"><h2>新增景點</h2><button type="button" id="nextStep">填寫地點 ${icon('arrow-right')}</button></div>
+ ${postMarkup()}
  ${studio}
  <section class="fields">
  <h3>景點資訊</h3>
@@ -246,10 +251,12 @@ function upload(files,p=map.getCenter(),suggested='',picked=false){
  <div id="metadata" hidden></div>
  <input name="nickname" maxlength="24" placeholder="公開署名（選填，預設匿名）">
  ${igField}
+ ${sharingFields}
  <input name="note" maxlength="240" placeholder="拍攝心得（選填）">
  <small>照片、座標、方向、署名與拍攝參數將公開。僅此瀏覽器可編輯。送達前請勿關閉頁面。</small>
  <div class="row submit"><button type="button" disabled class="primary" value="public">一鍵公開上傳</button></div></section></form>`)
  const form=$('#upload'),status=$('#status'),metadata=$('#metadata')
+ const sharing=setupSharing(form,all(),{placeId,title:suggested})
  const instagram=setupIG(form)
  const mini=L.map('mini',{...placementOptions,scrollWheelZoom:false}).setView(p,12);base(mini)
  L.control.zoom({position:'topright',zoomInTitle:'放大',zoomOutTitle:'縮小'}).addTo(mini)
@@ -339,7 +346,7 @@ function upload(files,p=map.getCenter(),suggested='',picked=false){
   const img=editor.export()
   if(!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
   const {lat,lng}=marker.getLatLng().wrap()
-  const s={id:crypto.randomUUID(),lat,lng,heading,img,title,instagram:instagram(),note:form.note.value.trim(),camera:first.camera,author:form.nickname?.value.trim()||'我',time:Date.now()}
+  const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,instagram:instagram(),note:form.note.value.trim(),camera:first.camera,author:form.nickname?.value.trim()||'我',time:Date.now()}
   ready=false
   send.disabled=true
   sending=true
@@ -469,11 +476,11 @@ async function published(row,e){
 async function restoreDraft(e){
  const latest=(await recent({ids:e.s.id})).rows[0]
  if(!latest||!editable(latest))throw Error('無法讀取新版或缺少編輯權限。')
- const summary=s=>[s.title,s.author,s.instagram&&'@'+s.instagram,s.note,precise(s),headingText(s.heading)].filter(Boolean).map(safe).join('<br>')
+ const summary=s=>[s.title,s.author,s.instagram&&'@'+s.instagram,s.post,s.note,precise(s),headingText(s.heading)].filter(Boolean).map(safe).join('<br>')
  dialog(`<div class="pad"><h2>比對景點版本</h2><h3>目前公開版本</h3><p>${summary(latest)}</p>
  <h3>你的草稿</h3><p>${summary(e.s)}</p>
  <button class="primary" id="resumeDraft">以新版為基礎編輯草稿</button></div>`)
- $('#resumeDraft').onclick=()=>editAlbum(latest,dialog,detail,(s,shots,c)=>commitAlbum(s,shots,c,e),false,e)
+ $('#resumeDraft').onclick=()=>editAlbum(latest,dialog,detail,(s,shots,c)=>commitAlbum(s,shots,c,e),false,e,all())
 }
 function updateCardCredit(rows){
  if(deck.hidden)return
@@ -568,7 +575,9 @@ async function init(){
  if(!spot&&endpoint&&/^[a-f0-9-]{36}$/.test(direct)){
   try{spot=(await recent({ids:direct})).rows.find(s=>s.id===direct)}catch{}
  }
- if(spot&&!modal.open)detail(spot)
+ const artist=new URLSearchParams(location.search).get('photographer')
+ if(artist&&endpoint&&!modal.open)portfolio(artist)
+ else if(spot&&!modal.open)detail(spot)
  setInterval(sync,120000);setInterval(()=>refreshCommunity(),60000);window.onfocus=()=>{sync();refreshCommunity()}
 }
 init()

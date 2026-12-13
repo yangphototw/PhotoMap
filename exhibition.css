@@ -1,0 +1,32 @@
+.source{grid-column:1/-1;padding:12px 24px;border-bottom:1px solid var(--line)}
+.source-tabs{display:flex;background:#efeff1;padding:3px;border-radius:14px;max-width:380px;margin:auto}
+.source-tabs button{flex:1;padding:9px;font-size:14px;background:none;border-radius:11px;color:#66666b}
+.source-tabs button[aria-pressed=true]{background:#fff;color:#17171a;box-shadow:0 1px 5px #0002}
+.source .post-input{max-width:520px;margin:14px auto 0}
+.post-input label,.share-options label{display:grid;font-size:14px;font-weight:600;gap:6px;min-width:0}
+.post-input input,.share-options select{width:100%;min-width:0}
+.post-input small,.share-options small,.preview small{display:block;color:#696971;line-height:1.55;font-size:12px;margin:4px 0}
+.share-options{display:grid;min-width:0}
+.share-options select{font:inherit;font-weight:400;padding:10px 12px;background:#f3f3f5;border:0;border-radius:12px;min-height:44px;color:#242429;text-overflow:ellipsis}
+.share-options .portfolio-choice:not([hidden]),#album .portfolio-choice:not([hidden]){display:flex;align-items:center;gap:9px;margin-top:10px;cursor:pointer}
+.share-options [hidden],#album .share-options [hidden],.post-input[hidden]{display:none}
+#album .portfolio-choice input,.portfolio-choice input{width:20px;height:20px;min-height:0;accent-color:#1d1d20;margin:0;padding:0}
+#related{margin:14px 0 0;border-top:1px solid var(--line)}
+#related:empty{display:none}
+.works-header,.post-links{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:14px 0 10px;font-size:15px}
+.works-header button,.post-links button,.open-portfolio,.load-works,#myPortfolio{border-radius:13px;padding:10px 12px;font-size:13px;color:#165da8;background:#eff4fb;flex-shrink:0}
+#myPortfolio,.open-portfolio,.load-works{margin-top:12px}
+.preview iframe{width:100%;height:min(610px,65dvh);border:1px solid #0001;border-radius:16px;background:white}
+.preview a{font-size:14px;color:#165da8}
+.work-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-size:13px;color:#707078;line-height:1.5}
+.work-grid:not(:has(button)){display:block}
+.work-grid button{display:grid;gap:4px;padding:0;text-align:left;min-width:0;border-radius:12px;background:none}
+.work-grid img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px}
+.work-grid strong,.work-grid small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.work-grid small{font-size:12px}
+#portfolio{width:min(680px,96vw)}
+#portfolio .close{font-size:22px}
+#portfolio h2{overflow-wrap:anywhere}
+#portfolioMap{height:clamp(200px,36dvh,340px);border-radius:18px;margin:12px 0 18px}
+#portfolio .work-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:600px){.source{padding:10px 16px}.share-options select{font-size:16px}#portfolio .work-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

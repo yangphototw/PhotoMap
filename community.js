@@ -1,3 +1,4 @@
+import {sessionToken,profileKey} from './preferences.js'
 const repo='yangphototw/PhotoMap-Photos'
 const id=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 export let endpoint='',googleClient='',queueEnabled=false
@@ -56,7 +57,9 @@ export async function recent(params={},signal){
  }))
  return {rows,next}
 }
-export async function submit(s,changes,job){
+export async function submit(s,changes,job,owner=profileKey()){
+ const token=s.portfolio===true&&owner===profileKey()?sessionToken():''
+ if(s.portfolio===true&&!token)throw Object.assign(Error('請用原帳號登入後重試。'),{status:401})
  const {title,note,camera,lat,lng,heading,id,author}=s
  const editing=!!changes
  const files=editing?changes.files:(s.pics||[s.img])
@@ -65,14 +68,14 @@ export async function submit(s,changes,job){
  const key=keyFor(id,!editing)
  if(!key)throw Error('此裝置沒有編輯權限')
  form.append('key',key)
- form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,instagram:s.instagram,author:author==='我'?'':author,
+ form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,post:s.post,placeId:s.placeId,portfolio:s.portfolio,instagram:s.instagram,author:author==='我'?'':author,
   edit:editing,version:s.version||0,cameras,order:changes?.order,job}))
  for(const img of files){
   const photo=await (await fetch(img)).blob()
   if(photo.size>2097152)throw Error('照片超過 2 MB，請縮小後再試')
   form.append('photo',photo,'upload.jpg')
  }
- const response=await fetch(endpoint+'/upload',{method:'POST',body:form,signal:AbortSignal.timeout(90000)})
+ const response=await fetch(endpoint+'/upload',{method:'POST',headers:token?{Authorization:'Bearer '+token}:{},body:form,signal:AbortSignal.timeout(90000)})
  return publication(response,id)
 }
 export async function checkJob(job,id){

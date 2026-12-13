@@ -1,5 +1,5 @@
-import {handle,invalidIG} from '../instagram.js'
-import {config,preferences} from './preferences.js'
+import {handle,invalidIG,postUrl,invalidPost} from '../instagram.js'
+import {config,preferences,photographer} from './preferences.js'
 export {PrivateChoices} from './preferences.js'
 export {PhotoLibrary} from './library.js'
 const site='https://yangphototw.github.io'
@@ -32,7 +32,10 @@ export function record(input){
  check(heading===null||(Number.isInteger(heading)&&heading>=0&&heading<360),'拍攝方向無效')
  const instagram=handle(input.instagram??'')
  check(instagram!==null,invalidIG)
- return {id,title,heading,...(input.instagram===undefined?{}:{instagram}),note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
+ const post=postUrl(input.post??'')
+ check(post!==null,invalidPost)
+ if(input.placeId!=null)check(typeof input.placeId==='string'&&idPattern.test(input.placeId),'景點編號錯誤')
+ return {id,title,heading,...(input.post===undefined?{}:{post}),...(input.placeId?{placeId:input.placeId}:{}),...(input.instagram===undefined?{}:{instagram}),note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
   author:cleanText(input.author||'',24)||'匿名攝影師',camera:cleanCamera(input.camera),time:Date.now()}
 }
 // Accept a single baseline JPEG scan from canvas. Strip APP and comment segments.
@@ -100,7 +103,7 @@ export async function store(env,item,photos,{hash,editing,version,order,cameras}
   treeEntries.push({path:'photos/'+fileId+'.jpg',mode:'100644',type:'blob',sha:blob.sha})
  }
  const sorted=indices.map(i=>album[i])
- const row={instagram:old?.instagram||'',...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,
+ const row={post:old?.post||'',instagram:old?.instagram||'',...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,
   updated:Date.now(),size:(old?.size||0)+added,camera:sorted[0].camera,photos:sorted}
  const content=JSON.stringify([row,...list.filter(x=>x.id!==item.id)])
  check(new TextEncoder().encode(content).length<950000,'景點清單已滿，請聯絡管理員',507)
@@ -113,7 +116,7 @@ export async function store(env,item,photos,{hash,editing,version,order,cameras}
 export default {
  async fetch(req,env,ctx){
   const headers={'Access-Control-Allow-Origin':site,'Access-Control-Allow-Methods':'GET,POST,OPTIONS',
-   'Access-Control-Allow-Headers':'Content-Type','Cache-Control':'no-store','Vary':'Origin'}
+   'Access-Control-Allow-Headers':'Content-Type,Authorization','Cache-Control':'no-store','Vary':'Origin'}
   const reply=(object,status=200)=>Response.json(object,{headers,status})
   try{
    const path=new URL(req.url).pathname
@@ -143,7 +146,7 @@ export default {
     await caches.default.put(key,response.clone())
     return response
    }
-   if(['/login','/logout','/preferences','/monitor'].includes(path)){
+   if(['/login','/logout','/preferences','/monitor','/portfolio'].includes(path)){
     check(req.headers.get('origin')===site,'來源不符',403)
     return await preferences(req,env,path,headers)
    }
@@ -213,6 +216,11 @@ export default {
    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
    const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
    const item=record(input)
+   if(input.portfolio===true){
+    item.photographer=await photographer(req,env)
+    check(item.photographer,'請重新登入 Google 後再加入作品地圖',401)
+   }else if(input.portfolio===false)item.photographer=''
+   if(!library)check(!item.placeId&&!item.photographer,'此圖庫尚未支援作品地圖',400)
    const photos=[]
    for(const f of files)photos.push(jpeg(new Uint8Array(await f.arrayBuffer())))
    const limiter=library&&input.job&&env.QUEUED?env.QUEUED:env.TOTAL

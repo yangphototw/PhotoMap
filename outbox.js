@@ -72,7 +72,7 @@ function pump(){
 }
 async function processEntry(e){
  try{
-  const row=e.accepted?await checkJob(e.job,e.s.id):await submit(e.s,e.changes,e.job)
+  const row=e.accepted?await checkJob(e.job,e.s.id):await submit(e.s,e.changes,e.job,e.profile)
   if(row){
    await onPublished(row,e)
    await forget(e)
@@ -85,7 +85,7 @@ async function processEntry(e){
  }catch(err){
   const code=err.status
   e.attempts++
-  if(code===409||code===403||code===400||code===404||code===507||code===413||code===422||e.attempts>=6&&!e.accepted){
+  if(code===401||code===409||code===403||code===400||code===404||code===507||code===413||code===422||e.attempts>=6&&!e.accepted){
    e.failed=true
    e.error=(code===409?'已有不同版本，未覆蓋其他人的修改。':err.message)+' 草稿僅保留在此頁。'
   }else{

@@ -1,0 +1,201 @@
+import L from 'leaflet'
+import {MarkerClusterGroup} from 'leaflet.markercluster'
+import {postUrl,invalidPost} from './instagram.js'
+import {credit} from './credit.js'
+import {sessionToken,myPortfolio} from './preferences.js'
+import {recent} from './community.js'
+import {base} from './themes.js'
+import './exhibition.css'
+
+export const placeKey=s=>s.placeId||s.id
+export function places(rows){
+ const groups=new Map()
+ for(const s of rows){
+  const id=placeKey(s)
+  if(!groups.has(id))groups.set(id,[])
+  const group=groups.get(id)
+  if(s.id===id)group.unshift(s)
+  else group.push(s)
+ }
+ return [...groups.values()]
+}
+const postInput=`<div class="post-input"><label>Instagram 貼文或 Reel<input name="post" maxlength="1024" placeholder="貼上 instagram.com/p/… 或 /reel/…" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+<small>請使用自己的公開貼文。地圖和滑卡會顯示你上傳的封面。</small><div class="preview"></div></div>`
+export function postMarkup(edit=false){
+ return edit?postInput:`<section class="source"><div class="source-tabs"><button type="button" aria-pressed="true">上傳照片</button><button type="button" aria-pressed="false">IG 貼文</button></div>${postInput}</section>`
+}
+export const sharingFields=`<div class="share-options"><label>所屬景點<select name="group"></select></label><small class="place-help">同景點可收錄多位作者的作品，各自保留機位和方向。</small>
+<label class="portfolio-choice"><input type="checkbox" name="inPortfolio">加入我的公開作品地圖</label>
+<small class="portfolio-help"></small></div>`
+function displayPost(box,value){
+ const url=postUrl(value)
+ box.replaceChildren()
+ if(!url)return
+ box.innerHTML='<div class="post-links"><button type="button">預覽 IG 系列</button><a target="_blank" rel="noopener noreferrer">在 IG 開啟 ↗</a></div>'
+ box.querySelector('a').href=url
+ const btn=box.querySelector('button')
+ btn.onclick=()=>{
+  if(box.querySelector('iframe')){
+   box.querySelector('iframe').remove()
+   box.querySelector('small').remove()
+   btn.textContent='預覽 IG 系列'
+   return
+  }
+  btn.textContent='收起預覽'
+  const frame=document.createElement('iframe')
+  frame.title='Instagram 貼文'
+  frame.src=url+'embed/'
+  frame.referrerPolicy='no-referrer'
+  frame.allow='fullscreen'
+  const hint=document.createElement('small')
+  hint.textContent='若無法預覽，請在 Instagram 查看原文。'
+  box.append(hint,frame)
+ }
+}
+export function setupSharing(form,library,initial={},edit=false){
+ const input=form.elements.namedItem('post'),section=form.querySelector('.post-input')
+ const preview=section.querySelector('.preview')
+ const check=()=>{
+  input.setCustomValidity(postUrl(input.value)===null?invalidPost:'')
+  displayPost(preview,input.value)
+ }
+ input.value=initial.post||''
+ input.oninput=check
+ check()
+ if(!edit){
+  const tabs=form.querySelectorAll('.source-tabs button')
+  const mode=ig=>{
+   tabs.forEach((button,i)=>button.setAttribute('aria-pressed',i===Number(ig)))
+   section.hidden=input.disabled=!ig
+   input.required=ig
+   form.querySelector('#pick strong').textContent=ig?'選擇封面照片':'選擇照片'
+   if(ig)input.focus()
+   else preview.replaceChildren()
+   if(ig)check()
+  }
+  tabs[0].onclick=()=>mode(false)
+  tabs[1].onclick=()=>mode(true)
+  mode(false)
+ }
+ const group=form.elements.namedItem('group')
+ group.add(new Option('獨立景點',''))
+ const root=initial.placeId
+ if(root&&root!==initial.id)group.add(new Option('同景點 · '+initial.title,root))
+ for(const [s] of places(library.filter(r=>r.community))){
+  const id=placeKey(s)
+  if(id===initial.id||id===root)continue
+  group.add(new Option(s.title+' · '+s.author,id))
+ }
+ group.value=root&&root!==initial.id?root:''
+ const box=form.elements.namedItem('inPortfolio')
+ const help=form.querySelector('.portfolio-help')
+ const linked=!!initial.photographer
+ box.checked=initial.portfolio??linked
+ box.closest('label').hidden=!sessionToken()&&!linked
+ help.textContent=linked?'取消勾選可從作品地圖移除，景點仍然公開。':sessionToken()?'勾選後，大家可從這筆投稿看到你加入地圖的其他作品。':'登入 Google 後可在編輯時加入個人作品地圖。'
+ return ()=>({
+  post:input.disabled?'':postUrl(input.value),
+  placeId:group.value||(edit&&linkedPlace(initial)?initial.id:undefined),
+  portfolio:linked===box.checked?undefined:box.checked
+ })
+}
+const linkedPlace=s=>s.placeId&&s.placeId!==s.id
+function tile(row,open){
+ const b=document.createElement('button')
+ b.type='button'
+ b.innerHTML='<img loading="lazy" alt=""><strong></strong><small></small>'
+ b.querySelector('img').src=row.thumb||row.img
+ b.querySelector('strong').textContent=row.title
+ b.querySelector('small').textContent=row.author+' · '+row.pics.length+' 張'+(row.post?' · IG':'')
+ b.onclick=()=>open(row)
+ return b
+}
+function pages(container,params,receive){
+ let next=''
+ const more=document.createElement('button')
+ more.className='load-works'
+ container.append(more)
+ async function load(){
+  more.disabled=true;more.textContent='讀取作品中…'
+  try{
+   const data=await recent(next?{...params,before:next}:params)
+   if(!container.isConnected)return
+   receive(data.rows,data.next)
+   next=data.next
+   more.hidden=!next;more.textContent='更多作品'
+  }catch{more.textContent='無法載入，點此重試'}
+  finally{more.disabled=false}
+ }
+ more.onclick=load
+ load()
+}
+export function related(box,s,open,join,portfolio){
+ if(!s.community)return
+ box.innerHTML=`<div class="preview"></div><div class="works-header"><strong>同景點作品</strong><button type="button">＋ 我也拍過</button></div><div class="work-grid"></div>`
+ displayPost(box.querySelector('.preview'),s.post)
+ box.querySelector('.works-header button').onclick=()=>join(s)
+ if(s.photographer){
+  const link=document.createElement('button')
+  link.className='open-portfolio'
+  link.textContent='查看 '+s.author+' 的作品地圖 ↗'
+  link.onclick=()=>portfolio(s.photographer)
+  box.prepend(link)
+ }
+ const grid=box.querySelector('.work-grid')
+ pages(box,{place:placeKey(s)},(rows,next)=>{
+  for(const row of rows)if(row.id!==s.id&&placeKey(row)===placeKey(s))grid.append(tile(row,open))
+  if(!grid.children.length&&!next)grid.textContent='還沒有其他作品，歡迎分享不同角度。'
+ })
+}
+export function setupPortfolio(open,pin,toast){
+ const panel=document.createElement('dialog')
+ panel.id='portfolio'
+ document.body.append(panel)
+ let map
+ panel.onclose=()=>{map?.remove();map=null}
+ function show(id){
+  if(!/^[0-9a-f-]{36}$/.test(id))return
+  document.querySelector('#modal').close()
+  document.querySelector('#account').close()
+  panel.innerHTML=`<button class="close" aria-label="關閉">×</button><div class="pad"><small>公開作品地圖</small><h2>攝影足跡</h2>
+  <div class="bio"></div><div class="works-header"><strong>讀取中…</strong><button id="sharePortfolio">複製地圖連結</button></div>
+  <div id="portfolioMap"></div><div class="work-grid"></div></div>`
+  panel.querySelector('.close').onclick=()=>panel.close()
+  panel.querySelector('#sharePortfolio').onclick=async e=>{
+   const btn=e.currentTarget,url=location.origin+location.pathname+'?photographer='+id
+   try{await navigator.clipboard.writeText(url);btn.textContent='已複製'}catch{prompt('作品地圖網址',url)}
+  }
+  panel.showModal()
+  panel.scrollTop=0
+  const mapEl=panel.querySelector('#portfolioMap')
+  map=L.map(mapEl,{scrollWheelZoom:false}).setView([23.8,121],7)
+  base(map)
+  const group=new MarkerClusterGroup({animate:false,maxClusterRadius:45,iconCreateFunction:g=>pin(g.getAllChildMarkers()[0].options.spot,g.getChildCount())})
+  map.addLayer(group)
+  const items=[]
+  const select=s=>{panel.close();open(s)}
+  const pad=panel.querySelector('.pad')
+  pages(pad,{photographer:id},(rows,next)=>{
+   if(!panel.open)return
+   for(const s of rows){
+    if(s.photographer!==id)continue
+    items.push(s)
+    group.addLayer(L.marker([s.lat,s.lng],{spot:s,title:s.title,icon:pin(s)}).on('click',()=>select(s)))
+    pad.querySelector('.work-grid').append(tile(s,select))
+   }
+   if(!items.length){
+    mapEl.hidden=true
+    pad.querySelector('strong').textContent='目前沒有公開作品。投稿或編輯時勾選「加入我的公開作品地圖」即可收錄。'
+    return
+   }
+   pad.querySelector('h2').textContent=items[0].author
+   pad.querySelector('.bio').innerHTML=credit(items[0])
+   pad.querySelector('strong').textContent=places(items).length+' 個景點 · '+items.length+' 組作品'+(next?'（已載入）':'')
+   map.fitBounds(items.map(s=>[s.lat,s.lng]),{padding:[38,38],maxZoom:15,animate:false})
+  })
+ }
+ document.querySelector('#myPortfolio').onclick=async()=>{
+  try{show((await myPortfolio()).photographer)}catch{document.querySelector('#accountError').textContent='無法開啟作品地圖，請確認登入狀態。'}
+ }
+ return show
+}

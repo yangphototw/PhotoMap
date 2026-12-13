@@ -20,6 +20,8 @@ export class PhotoLibrary {
   this.run('CREATE TABLE IF NOT EXISTS usage(bytes INTEGER, count INTEGER)')
   this.run('INSERT INTO usage SELECT 0,0 WHERE NOT EXISTS (SELECT 1 FROM usage)')
   this.run('CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT)')
+  this.run("CREATE INDEX IF NOT EXISTS portfolio_idx ON spots(json_extract(data,'$.photographer'))")
+  this.run("CREATE INDEX IF NOT EXISTS place_idx ON spots(coalesce(json_extract(data,'$.placeId'),id))")
   setup(this)
  }
  run(q,...args){return this.sql.exec(q,...args).toArray()}
@@ -173,6 +175,11 @@ export class PhotoLibrary {
    if(!editing)return {old}
    requireOK((old.version||0)===version,'已有更新，請重新整理後再編輯',409)
   }
+  if(item.placeId&&item.placeId!==item.id&&item.placeId!==old?.placeId){
+   const parent=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.placeId)?.data||'null')
+   requireOK(parent&&(!parent.placeId||parent.placeId===parent.id),'這個景點已變更，請重新選擇',400)
+   if(old)requireOK(!this.one("SELECT 1 FROM spots WHERE coalesce(json_extract(data,'$.placeId'),id)=? AND id<>? LIMIT 1",item.id,item.id),'已有其他作品加入此景點，無法移到另一個景點',400)
+  }
   const album=old?(old.photos||[{id:old.id,camera:old.camera,size:old.size}]):[]
   const count=album.length+files.length
   requireOK(count>0&&count<=8,'每個景點最多 8 張照片',400)
@@ -201,7 +208,7 @@ export class PhotoLibrary {
   const {item,hash}=input
   const old=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.id)?.data||'null')
   const photos=indices.map(i=>album[i])
-  const row={instagram:old?.instagram||'',...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,updated:Date.now(),size:(old?.size||0)+added,camera:photos[0].camera,photos}
+  const row={post:old?.post||'',placeId:old?.placeId||item.id,photographer:old?.photographer||'',instagram:old?.instagram||'',...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,updated:Date.now(),size:(old?.size||0)+added,camera:photos[0].camera,photos}
    for(const id of ids)this.run('UPDATE media SET published=1 WHERE id=?',id)
    this.run('INSERT INTO spots(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',item.id,JSON.stringify(row))
   return row
@@ -254,6 +261,12 @@ export class PhotoLibrary {
     }
     const cursor=Number(u.searchParams.get('before'))||Number.MAX_SAFE_INTEGER
     const filters=['seq<?'],args=[cursor]
+    for(const [param,column] of [['place',"coalesce(json_extract(data,'$.placeId'),id)"],['photographer',"json_extract(data,'$.photographer')"]]){
+     if(!u.searchParams.has(param))continue
+     const id=u.searchParams.get(param)
+     requireOK(uuid.test(id),'查詢編號無效',400)
+     filters.push(column+'=?');args.push(id)
+    }
     if(u.searchParams.has('bounds')){
      const limits=u.searchParams.get('bounds').split(',').map(Number)
      requireOK(limits.length===4&&limits.every(Number.isFinite),'範圍無效',400)

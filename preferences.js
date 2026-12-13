@@ -47,6 +47,8 @@ function load(){
  }catch{durable=false;return empty()}
 }
 let state=load()
+export const sessionToken=()=>state.expired?'':state.session
+export const myPortfolio=()=>request('/portfolio',{},sessionToken())
 export const profileKey=()=> 'photomap.instagram.'+(state.session?.split('.')[0]||'guest')
 export const choices={}
 function rebuild(){
@@ -94,6 +96,7 @@ export function updateStorage(){
  $('#signIn').hidden=!!state.session&&!state.expired
  $('#syncNow').hidden=!state.session||state.expired
  $('#signOut').hidden=!state.session
+ $('#myPortfolio').hidden=!sessionToken()
  $('#monitor').hidden=!state.session||!state.admin||state.expired
  if($('#monitor').hidden)hideMonitor()
  $('#syncNow').disabled=working

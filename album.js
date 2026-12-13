@@ -1,3 +1,4 @@
+import {postMarkup,sharingFields,setupSharing} from './exhibition.js'
 import {igField,setupIG} from './credit.js'
 import {albumPhoto} from './editor.js'
 import {adjust,precise,headingText} from './position.js'
@@ -17,7 +18,7 @@ export async function claim(s,dialog){
  }
 }
 
-export function editAlbum(s,dialog,show,commit,addNow,draft){
+export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
  const shots=(s.pics||[s.img]).map((img,i)=>({img,original:i,camera:s.cameras?.[i]??(i===0?s.camera:null)}))
  const prior=shots.length
  const fields=draft?.s||s
@@ -38,6 +39,8 @@ export function editAlbum(s,dialog,show,commit,addNow,draft){
  <label>景點名稱<input name="title" required maxlength="60"></label>
  <label>署名<input name="author" maxlength="24" placeholder="匿名攝影師"></label>
  ${igField}
+ ${postMarkup(true)}
+ ${sharingFields}
  <label>拍攝心得<textarea name="note" rows="3" maxlength="240"></textarea></label>
  <button type="button" id="changeLocation">微調位置與方向</button><small id="pointSummary"></small>
  <small>儲存會同步更新公開景點，送達前請勿關頁。</small>
@@ -52,6 +55,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft){
   $('#revision').hidden=false
   $('#revision').textContent='已帶入草稿並保留新版照片。請確認文字、位置及排序。超過 8 張時，請先取消部分新增照片。'
  }
+ const sharing=setupSharing(form,library,fields,true)
  const instagram=setupIG(form,fields.instagram||'')
  form.elements.namedItem('title').value=fields.title
  form.elements.namedItem('author').value=['我','匿名攝影師'].includes(fields.author)?'':fields.author
@@ -115,7 +119,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft){
   const title=form.elements.namedItem('title').value.trim()
   if(!title){status.textContent='請輸入景點名稱';return}
   const author=form.elements.namedItem('author').value.trim()||'匿名攝影師'
-  const updated={...s,title,author,instagram:instagram(),note:form.elements.namedItem('note').value.trim(),heading,lat:point.lat,lng:point.lng}
+  const updated={...s,...sharing(),title,author,instagram:instagram(),note:form.elements.namedItem('note').value.trim(),heading,lat:point.lat,lng:point.lng}
   const added=shots.filter(x=>x.original==null)
   const order=shots.map(x=>x.original??prior+added.indexOf(x))
   busy=true

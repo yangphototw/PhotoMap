@@ -9,6 +9,13 @@ export function config(env){
  const id=env.GOOGLE_CLIENT_ID?.trim()
  return env.PREFERENCES&&/^\d+-[\w-]+\.apps\.googleusercontent\.com$/.test(id)?id:''
 }
+export async function photographer(req,env){
+ const match=/^Bearer ([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'')
+ if(!match||!env.PREFERENCES)return null
+ const stub=env.PREFERENCES.get(env.PREFERENCES.idFromName(match[1]))
+ const res=await stub.fetch('https://internal/',{method:'POST',body:JSON.stringify({kind:'portfolio',key:await digest(match[2])})})
+ return res.ok?(await res.json()).photographer:null
+}
 export async function preferences(req,env,path,headers){
  headers['Access-Control-Allow-Headers']='Content-Type,Authorization'
  headers['Cache-Control']='private, no-store'
@@ -18,7 +25,7 @@ export async function preferences(req,env,path,headers){
  if(!client)return done(error(503))
  if(req.method!=='POST'||!req.headers.get('Content-Type')?.startsWith('application/json'))return done(error(400))
  if(Number(req.headers.get('Content-Length'))>65536)return done(error(413))
- if(!['/login','/preferences','/logout','/monitor'].includes(path))return done(error(404))
+ if(!['/login','/preferences','/logout','/monitor','/portfolio'].includes(path))return done(error(404))
  const body=await req.json()
  let user,secret,op,admin=false
  if(path==='/login'){
@@ -73,6 +80,12 @@ export class PrivateChoices{
    return Response.json({ok:true})
   }
   if(!sql.exec('SELECT 1 FROM sessions WHERE key=? AND expires>?',key,now).toArray().length)return error(401)
+  if(kind==='portfolio'){
+   sql.exec('CREATE TABLE IF NOT EXISTS portfolio (id TEXT PRIMARY KEY)')
+   let id=sql.exec('SELECT id FROM portfolio LIMIT 1').toArray()[0]?.id
+   if(!id){id=crypto.randomUUID();sql.exec('INSERT INTO portfolio VALUES(?)',id)}
+   return Response.json({photographer:id})
+  }
   if(kind==='monitor')return sql.exec('SELECT 1 FROM admins WHERE key=?',key).toArray().length?Response.json({ok:true}):error(403)
   if(kind==='logout'){
    // Keep the proof until expiry so the same Google credential cannot be replayed.
