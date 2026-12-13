@@ -1,0 +1,198 @@
+// One SQLite-backed catalog for the public map. Drive IDs never come from clients.
+export const CAP=1_000_000_000_000
+const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+const api='https://www.googleapis.com/drive/v3/files'
+function requireOK(ok,message='雲端照片庫暫時無法使用',status=503){
+ if(!ok)throw Object.assign(new Error(message),{status})
+}
+export class PhotoLibrary {
+ constructor(ctx,env){
+  this.storage=ctx.storage
+  this.sql=ctx.storage.sql
+  this.env=env
+  this.tail=Promise.resolve()
+  this.run('CREATE TABLE IF NOT EXISTS spots(seq INTEGER PRIMARY KEY, id TEXT UNIQUE, data TEXT NOT NULL)')
+  this.run('CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, remote TEXT, size INTEGER, published INTEGER)')
+  this.run('CREATE TABLE IF NOT EXISTS folders(n INTEGER PRIMARY KEY, remote TEXT)')
+  this.run('CREATE TABLE IF NOT EXISTS usage(bytes INTEGER, count INTEGER)')
+  this.run('INSERT INTO usage SELECT 0,0 WHERE NOT EXISTS (SELECT 1 FROM usage)')
+  this.run('CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT)')
+ }
+ run(q,...args){return this.sql.exec(q,...args).toArray()}
+ one(q,...args){return this.run(q,...args)[0]}
+ serial(fn){
+  const result=this.tail.then(fn)
+  this.tail=result.catch(()=>{})
+  return result
+ }
+ async init(){
+  if(this.one("SELECT v FROM config WHERE k='root'")?.v){
+   requireOK(this.one("SELECT v FROM config WHERE k='root'").v===this.owner.root)
+   return
+  }
+  const rows=await this.legacyRows()
+  await this.storage.setAlarm(Date.now()+5000)
+  this.storage.transactionSync(()=>{
+   for(const row of rows.reverse()){
+    requireOK(uuid.test(row.id))
+    this.run('INSERT INTO spots(id,data) VALUES(?,?)',row.id,JSON.stringify(row))
+    if(!row.editHash)this.run("INSERT INTO config VALUES(?,?)",'claim:'+row.id,row.id)
+   }
+   this.run("INSERT INTO config VALUES('root',?)",this.owner.root)
+  })
+ }
+ async legacyRows(){
+  const r=await fetch('https://api.github.com/repos/yangphototw/PhotoMap-Photos/contents/index.json',{
+   headers:{'User-Agent':'PhotoMap-Worker',Accept:'application/vnd.github.raw+json',Authorization:'Bearer '+this.env.PHOTOS_TOKEN}
+  })
+  requireOK(r.ok)
+  const rows=await r.json()
+  requireOK(Array.isArray(rows))
+  return rows
+ }
+ async refreshClaims(){
+  const pending=this.run("SELECT v FROM config WHERE k LIKE 'claim:%'")
+  if(!pending.length)return
+  const rows=await this.legacyRows()
+  for(const {v:id} of pending){
+   const hash=rows.find(r=>r.id===id)?.editHash
+   if(!/^[0-9a-f]{64}$/.test(hash))continue
+   const data=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',id).data)
+   if(!data.editHash)this.run('UPDATE spots SET data=? WHERE id=?',JSON.stringify({...data,editHash:hash}),id)
+   this.run('DELETE FROM config WHERE k=?','claim:'+id)
+  }
+ }
+ async alarm(){
+  // Copy the original GitHub library once. Leave source files intact for old URLs.
+  await this.serial(async()=>{
+   await this.init()
+   const cursor=Number(this.one("SELECT v FROM config WHERE k='copied'")?.v||0)
+   const entry=this.one('SELECT seq,data FROM spots WHERE seq>? ORDER BY seq LIMIT 1',cursor)
+   if(!entry)return
+   const row=JSON.parse(entry.data)
+   const photos=row.photos||[{id:row.id,camera:row.camera,size:row.size}]
+   for(const photo of photos){
+    if(photo.drive)continue
+    requireOK(uuid.test(photo.id))
+    const r=await fetch('https://raw.githubusercontent.com/yangphototw/PhotoMap-Photos/main/photos/'+photo.id+'.jpg')
+    requireOK(r.ok)
+    const file=await r.blob()
+    requireOK(file.type.startsWith('image/jpeg')&&file.size===photo.size)
+    const id=crypto.randomUUID()
+    await this.upload(id,file)
+    photo.id=id
+    photo.drive=true
+   }
+   row.photos=photos
+   this.storage.transactionSync(()=>{
+    for(const p of photos)this.run('UPDATE media SET published=1 WHERE id=?',p.id)
+    this.run('UPDATE spots SET data=? WHERE seq=?',JSON.stringify(row),entry.seq)
+    this.run("INSERT OR REPLACE INTO config VALUES('copied',?)",String(entry.seq))
+   })
+   await this.storage.setAlarm(Date.now()+3000)
+  })
+ }
+ get owner(){return JSON.parse(this.env.DRIVE_OWNER)}
+ async token(){
+  if(Date.now()<this.until)return this.access
+  const {client_id,client_secret,refresh_token}=this.owner
+  const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret,refresh_token,grant_type:'refresh_token'})})
+  requireOK(res.ok,'雲端硬碟連線失效，請通知管理員')
+  const data=await res.json()
+  requireOK(data.access_token)
+  this.until=Date.now()+(data.expires_in-120)*1000
+  return this.access=data.access_token
+ }
+ async drive(url,options={}){
+  const res=await fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+await this.token()}})
+  if(res.status===401)this.until=0
+  requireOK(res.ok)
+  return res
+ }
+ async upload(id,blob){
+  const {bytes,count}=this.one('SELECT * FROM usage')
+  requireOK(bytes+blob.size<=CAP,'拾景已達 1 TB 上限',507)
+  const n=Math.floor(count/10000)
+  let folder=this.one('SELECT remote FROM folders WHERE n=?',n)?.remote
+  if(!folder){
+   const r=await this.drive(api+'?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    name:'Photos-'+String(n+1).padStart(4,'0'),parents:[this.owner.root],mimeType:'application/vnd.google-apps.folder'
+   })})
+   folder=(await r.json()).id
+   requireOK(folder)
+   this.run('INSERT INTO folders VALUES(?,?)',n,folder)
+  }
+  // Reserve before the network request. An uncertain write still counts against the cap.
+  this.storage.transactionSync(()=>{
+   this.run('INSERT INTO media VALUES(?,NULL,?,0)',id,blob.size)
+   this.run('UPDATE usage SET bytes=bytes+?,count=count+1',blob.size)
+  })
+  const boundary='pm'+crypto.randomUUID()
+  const meta=JSON.stringify({name:id+'.jpg',parents:[folder],mimeType:'image/jpeg'})
+  const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta+'\r\n--'+boundary+'\r\nContent-Type: image/jpeg\r\n\r\n',blob,'\r\n--'+boundary+'--\r\n'])
+  const res=await this.drive('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body})
+  const remote=await res.json()
+  requireOK(remote.id&&Number(remote.size)===blob.size)
+  this.run('UPDATE media SET remote=? WHERE id=?',remote.id,id)
+ }
+ async save(input,files){
+  const {item,hash,editing,version,order,cameras}=input
+  const old=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.id)?.data||'null')
+  if(editing)requireOK(old,'景點已不存在',404)
+  if(old){
+   requireOK(old.editHash===hash&&hash,'此瀏覽器沒有編輯權限',403)
+   if(!editing)return old
+   requireOK((old.version||0)===version,'已有更新，請重新整理後再編輯',409)
+  }
+  const album=old?(old.photos||[{id:old.id,camera:old.camera,size:old.size}]):[]
+  const count=album.length+files.length
+  requireOK(count>0&&count<=8,'每個景點最多 8 張照片',400)
+  const indices=order??Array.from({length:count},(_,i)=>i)
+  requireOK(Array.isArray(indices)&&indices.length===count&&new Set(indices).size===count&&indices.every(i=>Number.isInteger(i)&&i>=0&&i<count),'照片順序無效',400)
+  const added=files.reduce((sum,file)=>sum+file.size,0)
+  requireOK(this.one('SELECT bytes FROM usage').bytes+added<=CAP,'拾景已達 1 TB 上限',507)
+  const ids=[]
+  for(const [i,file] of files.entries()){
+   const id=crypto.randomUUID()
+   await this.upload(id,file)
+   ids.push(id)
+   album.push({id,size:file.size,camera:cameras[i],drive:true})
+  }
+  const photos=indices.map(i=>album[i])
+  const row={...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,updated:Date.now(),size:(old?.size||0)+added,camera:photos[0].camera,photos}
+  this.storage.transactionSync(()=>{
+   for(const id of ids)this.run('UPDATE media SET published=1 WHERE id=?',id)
+   this.run('INSERT INTO spots(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',item.id,JSON.stringify(row))
+  })
+  return row
+ }
+ async fetch(req){
+  try{
+   const u=new URL(req.url)
+   if(u.pathname==='/photo'){
+    const photo=this.one('SELECT remote FROM media WHERE id=? AND published=1',u.searchParams.get('id'))
+    requireOK(photo?.remote,'找不到照片',404)
+    const res=await this.drive(api+'/'+encodeURIComponent(photo.remote)+'?alt=media')
+    requireOK(res.headers.get('Content-Type')?.startsWith('image/jpeg'))
+    return new Response(res.body,{headers:{'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'public,max-age=86400','Access-Control-Allow-Origin':'*'}})
+   }
+   if(!this.one("SELECT v FROM config WHERE k='root'"))await this.serial(()=>this.init())
+   if(u.pathname==='/spots'){
+    if(Date.now()>(this.nextClaimCheck||0)){
+     this.nextClaimCheck=Date.now()+30000
+     this.serial(()=>this.refreshClaims()).catch(()=>{})
+    }
+    const cursor=Number(u.searchParams.get('before'))||Number.MAX_SAFE_INTEGER
+    const page=this.run('SELECT seq,data FROM spots WHERE seq<? ORDER BY seq DESC LIMIT 201',cursor)
+    const headers=page.length>200?{'X-Next':String(page[199].seq)}:{}
+    return Response.json(page.slice(0,200).map(x=>JSON.parse(x.data)),{headers})
+   }
+   if(u.pathname==='/upload'){
+    const form=await req.formData()
+    const row=await this.serial(async()=>{await this.init();return this.save(JSON.parse(form.get('input')),form.getAll('photo'))})
+    return Response.json(row)
+   }
+   return new Response(null,{status:404})
+  }catch(e){return Response.json({error:e.status?e.message:'雲端照片庫暫時無法使用'},{status:e.status||503})}
+ }
+}

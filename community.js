@@ -14,13 +14,14 @@ export async function connect(){
   googleClient=data.clientId||''
  }catch{}
 }
-const photoUrl=fileId=>{
+const photoUrl=(fileId,drive=false)=>{
  if(!id.test(fileId))throw Error('照片編號錯誤')
+ if(drive)return endpoint+'/photo/'+fileId
  return `https://raw.githubusercontent.com/${repo}/main/photos/${fileId}.jpg`
 }
 function spot(row){
  if(!id.test(row.id))throw Error('投稿編號錯誤')
- const pics=row.photos?.map(p=>photoUrl(p.id))||[photoUrl(row.id)]
+ const pics=row.photos?.map(p=>photoUrl(p.id,p.drive))||[photoUrl(row.id)]
  return {...row,community:true,img:pics[0],pics,cameras:row.photos?.map(p=>p.camera)||[row.camera]}
 }
 function keyFor(spotId,create=false){
@@ -39,9 +40,16 @@ export async function deviceHash(spotId){
 }
 export const editable=s=>s.local||(s.community&&s.verified&&!!keyFor(s.id))
 export async function recent(){
- const r=await fetch(endpoint+'/spots',{signal:AbortSignal.timeout(9000)})
- if(!r.ok)throw Error()
- const rows=(await r.json()).map(spot)
+ const rows=[]
+ let cursor=''
+ do{
+  const r=await fetch(endpoint+'/spots'+(cursor?'?before='+cursor:''),{signal:AbortSignal.timeout(9000)})
+  if(!r.ok)throw Error()
+  rows.push(...(await r.json()).map(spot))
+  const next=r.headers.get('X-Next')
+  if(next&&(!/^\d+$/.test(next)||(cursor&&Number(next)>=Number(cursor))))throw Error()
+  cursor=next
+ }while(cursor)
  await Promise.all(rows.map(async row=>{
   row.verified=!!(row.editHash&&keyFor(row.id)&&row.editHash===await deviceHash(row.id))
   if(row.verified)owned.add(row.id)

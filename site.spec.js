@@ -567,3 +567,53 @@ test('unavailable local storage keeps choices in memory with a warning',async({p
  await expect(page.locator('#recordCount')).toContainText('想去 1')
  await expect(page.locator('#storageState')).toHaveText('無法儲存')
 })
+
+import {PhotoLibrary,CAP} from './worker/library.js'
+test('Drive catalog supports more than 250 photos, ownership, paging, quota and private IDs',async()=>{
+ const db=new DatabaseSync(':memory:')
+ const sql={exec(q,...args){const result=db.prepare(q).all(...args);return {toArray:()=>result}}}
+ const env={DRIVE_OWNER:JSON.stringify({root:'test'}),TOTAL:{limit:()=>({success:true})},UPLOADS:{limit:()=>({success:true})}}
+ const lib=new PhotoLibrary({storage:{sql,transactionSync:fn=>fn()}},env)
+ const request=(url,options)=>lib.fetch(new Request(url,options))
+ env.LIBRARY={get:()=>({fetch:request}),idFromName:id=>id}
+ lib.run("INSERT INTO config VALUES('root','test')")
+ lib.run('UPDATE usage SET bytes=500000000,count=251')
+ for(let n=0;n<201;n++)lib.run('INSERT INTO spots(id,data) VALUES(?,?)',String(n),JSON.stringify({id:n}))
+ const first=await request('https://local/spots')
+ expect((await first.json()).length).toBe(200)
+ expect(await (await request('https://local/spots?before='+first.headers.get('X-Next'))).json()).toEqual([{id:0}])
+ const jpegFile=jpeg(taggedJpeg())
+ lib.drive=async(url,options)=>{
+  if(url.includes('uploadType=multipart')){
+   expect(options.body.size).toBeGreaterThan(jpegFile.size)
+   return Response.json({id:'opaque-drive-id',size:jpegFile.size})
+  }
+  if(url.includes('alt=media'))return new Response(jpegFile,{headers:{'Content-Type':'image/jpeg'}})
+  return Response.json({id:'folder'})
+ }
+ const id=crypto.randomUUID()
+ const post=async(key,edit=false,spot=id)=>{
+  const data=new FormData()
+  data.set('key',key.repeat(64))
+  data.set('spot',JSON.stringify({title:'測試',id:spot,lat:25,lng:121,edit,version:1}))
+  data.set('photo',jpegFile,'photo.jpg')
+  const req=new Request('https://local/upload',{method:'POST',headers:{origin:'https://yangphototw.github.io'},body:data})
+  req.headers.set('Content-Length',String((await req.clone().arrayBuffer()).byteLength))
+  return worker.fetch(req,env)
+ }
+ const res=await post('a')
+ expect(res.status).toBe(201)
+ const item=await res.json()
+ expect(item.photos[0].drive).toBe(true)
+ expect(JSON.stringify(item)).not.toContain('opaque-drive-id')
+ expect((await request('https://local/photo?id=opaque-drive-id')).status).toBe(404)
+ expect((await request('https://local/photo?id='+item.photos[0].id)).status).toBe(200)
+ expect((await post('b',true)).status).toBe(403)
+ expect((await post('a',true)).status).toBe(200)
+ expect((await post('a',true)).status).toBe(409)
+ expect(lib.one('SELECT count FROM usage').count).toBe(253)
+ lib.run('UPDATE usage SET bytes=?',CAP-jpegFile.size)
+ const results=await Promise.all([post('a',false,crypto.randomUUID()),post('a',false,crypto.randomUUID())])
+ expect(results.map(r=>r.status).sort()).toEqual([201,507])
+ expect(lib.one('SELECT bytes FROM usage').bytes).toBe(CAP)
+})

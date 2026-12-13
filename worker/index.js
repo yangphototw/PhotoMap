@@ -1,5 +1,6 @@
 import {config,preferences} from './preferences.js'
 export {PrivateChoices} from './preferences.js'
+export {PhotoLibrary} from './library.js'
 const site='https://yangphototw.github.io'
 const origin='https://api.github.com/repos/yangphototw/PhotoMap-Photos'
 const idPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
@@ -113,10 +114,27 @@ export default {
   const reply=(object,status=200)=>Response.json(object,{headers,status})
   try{
    const path=new URL(req.url).pathname
-   if(path==='/health')return reply({ready:!!env.PHOTOS_TOKEN,clientId:config(env)})
+   const library=env.LIBRARY?.get(env.LIBRARY.idFromName('public-v1'))
+   if(path==='/health')return reply({ready:library?!!env.DRIVE_OWNER:!!env.PHOTOS_TOKEN,clientId:config(env),storage:library?'drive':'github'})
    if(['/login','/logout','/preferences'].includes(path)){
     check(req.headers.get('origin')===site,'來源不符',403)
     return await preferences(req,env,path,headers)
+   }
+   if(library&&req.method==='GET'&&path.startsWith('/photo/')){
+    const id=path.slice(7)
+    check(idPattern.test(id),'找不到照片',404)
+    const cacheKey=new Request(new URL(path,req.url))
+    const cached=await caches.default.match(cacheKey)
+    if(cached)return cached
+    const photo=await library.fetch('https://internal/photo?id='+id)
+    if(photo.ok)await caches.default.put(cacheKey,photo.clone()).catch(()=>{})
+    return photo
+   }
+   if(library&&path==='/spots'&&req.method==='GET'){
+    const cursor=new URL(req.url).searchParams.get('before')||''
+    check(/^\d{0,15}$/.test(cursor),'分頁無效')
+    const result=await library.fetch('https://internal/spots?before='+cursor)
+    return new Response(result.body,{status:result.status,headers:{...headers,'Content-Type':'application/json','Access-Control-Expose-Headers':'X-Next','X-Next':result.headers.get('X-Next')||''}})
    }
    if(path==='/spots'&&req.method==='GET'){
     const key=new Request(new URL('/spots',req.url))
@@ -134,7 +152,7 @@ export default {
    check(req.headers.get('origin')===site,'來源不符',403)
    if(req.method==='OPTIONS')return new Response(null,{headers,status:204})
    check(req.method==='POST','不支援此操作',405)
-   check(env.PHOTOS_TOKEN,'投稿服務尚未開通',503)
+   check(library?env.DRIVE_OWNER:env.PHOTOS_TOKEN,'投稿服務尚未開通',503)
    const ip=req.headers.get('CF-Connecting-IP')||'unknown'
    check((await env.UPLOADS.limit({key:ip})).success,'每分鐘最多 3 次，請稍後再試',429)
    const size=Number(req.headers.get('content-length'))
@@ -153,6 +171,14 @@ export default {
    const photos=[]
    for(const f of files)photos.push(jpeg(new Uint8Array(await f.arrayBuffer())))
    check((await env.TOTAL.limit({key:'all'})).success,'目前投稿人數較多，請稍後再試',429)
+   if(library){
+    const data=new FormData()
+    const cameras=photos.map((_,i)=>cleanCamera(input.cameras?.[i]===undefined?item.camera:input.cameras[i]))
+    data.set('input',JSON.stringify({item,hash,editing,version:input.version,order:input.order,cameras}))
+    for(const file of photos)data.append('photo',file,'photo.jpg')
+    const result=await library.fetch('https://internal/upload',{method:'POST',body:data})
+    return reply(await result.json(),result.ok?(editing?200:201):result.status)
+   }
    return reply(await store(env,item,photos,{hash,editing,version:input.version,order:input.order,cameras:input.cameras}),editing?200:201)
   }catch(e){return reply({error:e.status?e.message:'無法完成投稿，請檢查照片或稍後重試'},e.status||500)}
  }

@@ -109,7 +109,7 @@ function detail(s,selected=0){
  <button id="viewPoint">${icon('map-pin')}${s.local?'微調拍攝位置':'查看拍攝位置'}${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
  <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  ${s.local?`<button id="delete">${icon('trash-2')}刪除</button>`:`<button id="copy">${icon('copy')}分享</button>`}</div>
- <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:s.local?'<button id="publish">公開投稿到 GitHub ↗</button>':`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
+ <p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:s.local?'<button id="publish">公開投稿 ↗</button>':`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
  $('#viewPoint').onclick=()=>adjust(pos(s),s.heading,s.local?async(point,angle)=>{
   const updated={...s,lat:point.lat,lng:point.lng,heading:angle}
   try{
@@ -145,7 +145,7 @@ function detail(s,selected=0){
  $('#want').onclick=()=>{choose(s,choices[s.id]===1?0:1);modal.close()}
  if(s.local){
  $('#delete').onclick=async()=>{if(confirm('刪除此裝置上的景點？')){await save(s,true);modal.close();render()}}
- $('#publish').onclick=()=>{if(!endpoint||confirm('要將照片、署名、座標和拍攝資訊公開到 GitHub 嗎？'))publish(s)}
+ $('#publish').onclick=()=>{if(!endpoint||confirm('要將照片、署名、座標和拍攝資訊公開到拾景嗎？'))publish(s)}
  }else $('#copy').onclick=async()=>{const url=location.href.split('#')[0].split('?')[0]+'?spot='+s.id;try{await navigator.clipboard.writeText(url);$('#copy').textContent='已複製'}catch{prompt('景點連結',url)}}
 }
 function page(explore){
@@ -327,7 +327,7 @@ async function publish(s){
   community=[row,...community.filter(p=>p.id!==s.id)]
   try{await save(s,true)}catch{mine=mine.filter(x=>x.id!==s.id)}
   if(modal.firstChild===progress)modal.close()
-  render();toast('已公開上傳到 GitHub')
+  render();toast('已公開上傳到拾景')
  }catch(err){
   if(modal.firstChild===progress){
    dialog(`<div class="pad"><h2>尚未確認上傳</h2><p>${safe(err.message)}</p><p>已保留本機副本，可從「我的上傳」重試。</p><button class="primary" id="retry">重試</button></div>`)

@@ -4,11 +4,11 @@
 
 在地圖點選位置或拖入照片，確認 GPS 或手動定位。右滑想去，左滑略過，鍵盤方向鍵也可使用。愛心、略過與本機照片各自保存在目前瀏覽器，清除網站資料會移除紀錄。
 
-## 投稿與管理
+## GitHub Issue 備用投稿
 
 選「公開投稿」後，複製照片或下載處理過的 JPG，在 GitHub Issue 內文末尾貼上或附加照片，等附件完成再送出。請保留預填標題前綴和第一行座標。只分享有權公開的作品，請避開住家等敏感位置。處理過的照片長邊最高 1920px，座標及部分相機參數會公開。若另附原檔，原始中繼資料也可能公開。
 
-公開照片由 GitHub Issues 附件保存。網站讀取最新 100 筆開啟中的 Issues 和 PR，顯示符合格式的投稿，每則最多八張。每兩分鐘更新，回到分頁時亦會檢查，有 GitHub 匿名 API 頻率限制。可在 Issue 編輯、留言或關閉下架。關閉不會刪除附件。刪除本機副本不會影響 GitHub。
+公開照片由 GitHub Issues 附件保存。網站逐頁讀取最多 2,000 筆開啟中的 Issues 和 PR，顯示符合格式的投稿，每則最多八張。每兩分鐘更新，回到分頁時亦會檢查，有 GitHub 匿名 API 頻率限制。可在 Issue 編輯、留言或關閉下架。關閉不會刪除附件。刪除本機副本不會影響 GitHub。
 
 ## 開發與發布
 
@@ -26,16 +26,22 @@
 
 ## 站內匿名投稿
 
-當 uploads.json 有設定且 Worker 回報就緒時，表單顯示「一鍵公開上傳」。使用者無須 GitHub 帳號，署名選填。照片存入 [PhotoMap-Photos](https://github.com/yangphototw/PhotoMap-Photos) 的 photos/，地點與拍攝參數放在 index.json。其他訪客每 20 秒重新檢查，快取會讓更新稍有延遲。既有 Issues 仍可顯示。尚未開通時沿用上方 GitHub 投稿方式。
+當 uploads.json 有設定且 Worker 回報就緒時，表單顯示「一鍵公開上傳」。使用者無須 GitHub 帳號，署名選填。正式站照片由 Google Drive 儲存，Cloudflare Worker 透過公開景點編號提供 JPEG。舊 GitHub 圖庫保留原始網址。
 
-### 維護者啟用步驟
+### 正式站儲存管理
+
+網站使用 Cloudflare SQLite Durable Object（PhotoLibrary）保存景點、編輯驗證值、Drive 檔案對照與累計用量，依序處理上傳。照片上限 1,000,000,000,000 bytes，以 JPEG 位元組數計算，未預先占用 Drive。每 10,000 張分資料夾，請勿手動移動、替換或分享檔案。上傳中斷時已預扣的容量會保留，避免超額；請由管理員比對後處理。滿額或授權失效時無法新增照片。網站仍會讀完整份分頁清單，大型圖庫另需對地圖做範圍查詢。
+
+管理員用戶端只使用 drive.file。重新授權使用相同的 Google Cloud 專案及桌面用戶端，將下載的 JSON 置於 Windows 下載資料夾，設定環境變數 PHOTOMAP_OWNER 為管理帳戶信箱後執行 node worker/connect-drive.mjs，於本機瀏覽器開啟顯示的網址並授權。程式只向 Wrangler 傳送 DRIVE_OWNER，不要提交 JSON、權杖或工作階段資料。使用 npx wrangler deploy --keep-vars 發布。第一次啟用會從舊 GitHub index.json 匯入，背景逐筆複製 JPEG，不刪舊檔。啟用後以 SQLite 為準，請勿還原舊版 Worker 寫入 GitHub。
+
+### 舊 GitHub 照片庫維護步驟（不適用於 Drive 圖庫）
 
 1. 用 [GitHub 細粒度權杖](https://github.com/settings/personal-access-tokens/new?name=PhotoMap-Uploads&contents=write) 限定 Only select repositories → PhotoMap-Photos，僅給 Contents 讀寫及預設 Metadata 讀取。記下到期日。勿將權杖存入原始碼、uploads.json、命令列或聊天。
 2. 在本專案的 PowerShell 執行 `.\worker\enable.ps1`。未登入時輸入 LOGIN 走瀏覽器授權，已登入正確帳戶時輸入 YES。Windows 需要系統金鑰圈支援，本機已安裝。若帳號尚未開通 workers.dev，依 Wrangler 提示設定子網域。
 3. 等到隱藏輸入提示再貼權杖。腳本透過 Wrangler 傳至 Worker 的 PHOTOS_TOKEN secret，檢查服務後僅提交兩份 uploads.json 網址並推送 main。GitHub Pages 部署完成後重整。更換到期權杖可用 `npx wrangler secret put PHOTOS_TOKEN`。
 4. 查看景點詳情中的投稿編號，在本機執行 `.\worker\remove-photo.ps1 -Id 投稿編號`，核對後輸入 DELETE。此操作使用管理員 GitHub 權限，從最新版本移除照片與索引，歷史提交和快取仍可能保留原檔。僅適用於新照片庫，舊 Issue 請於 GitHub 關閉。
 
-單張限 2 MiB、長邊 1920px，限一般基線 JPEG。每個 Cloudflare 節點每 IP 約 3 次／分鐘、總共約 12 次／分鐘。照片清單限 250 筆或 300 MiB（不含 Git 歷史）。匿名投稿不含人工審核，署名無身分驗證。請勿公開敏感內容。
+單張限 2 MiB、長邊 1920px，限一般基線 JPEG。每個 Cloudflare 節點每 IP 約 3 次／分鐘、總共約 12 次／分鐘。舊 GitHub 照片清單限 250 筆或 300 MiB（不含 Git 歷史）。匿名投稿不含人工審核，署名無身分驗證。請勿公開敏感內容。
 
 ## 照片排版
 
@@ -49,7 +55,7 @@
 
 ## 編輯與補照片
 
-景點詳情提供「編輯景點」和「新增照片」。標題、署名、心得、機位、方向及封面都能更新。每個景點共可放 8 張，補上的照片會獨立顯示，可左右滑動或按箭頭查看。原先的組圖在相簿內算一張，不能拆回圖層。公開更新會在 GitHub 留下版本紀錄。請勿上傳敏感位置。
+景點詳情提供「編輯景點」和「新增照片」。標題、署名、心得、機位、方向及封面都能更新。每個景點共可放 8 張，補上的照片會獨立顯示，可左右滑動或按箭頭查看。原先的組圖在相簿內算一張，不能拆回圖層。公開更新由 Cloudflare SQLite 儲存。請勿上傳敏感位置。
 
 新投稿由原瀏覽器保存隨機編輯金鑰，GitHub 僅存 SHA-256 驗證值。清除網站資料或換裝置會失去權限。舊匿名投稿若沒有驗證值，請在要編輯的瀏覽器開啟「舊投稿編輯授權」，由管理員在此專案的 PowerShell 執行畫面提供的 claim.ps1 指令，核對景點和瀏覽器驗證碼後輸入 CLAIM。只可認領尚未綁定的投稿，請勿授權給未確認身分的訪客。舊 GitHub Issue 仍在原貼文編輯。
 
