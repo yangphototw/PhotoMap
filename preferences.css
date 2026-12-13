@@ -22,3 +22,44 @@
 .backup{border-top:1px solid #1111;padding-top:14px;margin-top:15px}
 .backup button{flex:1;background:#f2f2f5}
 .backup small{width:100%;line-height:1.6}
+
+#googleLogin{flex:none}
+#googleHeader{display:flex;align-items:center}
+#loginFallback{background:white;color:#252528;border:1px solid #dadce0;border-radius:24px;width:100px;height:40px;padding:0;font-size:13px;white-space:nowrap}
+@media(max-width:1110px){
+ header{gap:6px;padding:0 14px}
+ header nav{position:static;transform:none}
+ header small{display:none}
+ .headActions{gap:6px}
+}
+@media(max-width:840px){
+ #add span{display:none}
+ #add{padding:10px}
+ header nav svg{display:none}
+ header nav button{padding:9px 10px}
+}
+@media(max-width:540px){
+ header{padding:0 9px;gap:4px}
+ header strong{font-size:0;gap:0}
+ header nav button{padding:9px 7px}
+ #storage span{display:none}
+ #storage svg{display:block;width:18px;height:18px}
+ #storage{padding:9px;max-width:none;border-radius:50%}
+ .headActions{gap:4px}
+}
+@media(max-width:380px){
+ header strong{display:none}
+ header{padding:0 5px}
+ header nav button{padding:9px 5px;font-size:12px}
+ #add,#storage{padding:7px}
+ .headActions{gap:2px}
+}
+@media(max-width:340px){
+ header nav button{font-size:0;padding:9px;gap:0}
+ header nav svg{display:block;width:19px;height:19px}
+}
+@media(max-width:540px){
+ .headActions:has(#googleLogin[hidden]) #storage{border-radius:20px;padding:9px;max-width:none}
+ .headActions:has(#googleLogin[hidden]) #storage span{display:inline;white-space:nowrap}
+ .headActions:has(#googleLogin[hidden]) #storage svg{display:none}
+}

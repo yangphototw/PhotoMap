@@ -5,6 +5,9 @@ const idPattern=/^(?:gh[1-9]\d{0,14}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}
 const inApp=/Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent)
 const status=document.querySelector('#storage')
 const badge=document.querySelector('#storage span')
+const loginGroup=document.querySelector('#googleLogin')
+const headerTarget=document.querySelector('#googleHeader')
+const fallback=document.querySelector('#loginFallback')
 const panel=document.querySelector('#account')
 const banner=document.querySelector('#reminder')
 const $=s=>panel.querySelector(s)
@@ -47,6 +50,7 @@ function message(){
 }
 export function updateStorage(){
  const msg=message()
+ loginGroup.hidden=!!state.session&&!state.expired
  status.title=msg+' · 管理紀錄'
  status.setAttribute('aria-label',status.title)
  badge.textContent=msg
@@ -127,42 +131,60 @@ async function sync(){
  }catch(err){
   if(session!==state.session)return
   problem=true
-  if(err.status===401){state.expired=true;persist();if(panel.open)googleButton()}
+  if(err.status===401){state.expired=true;persist();updateStorage();googleButton()}
  }finally{
   working=false;updateStorage()
   if(!problem&&Object.values(state.rows).some(r=>r[2]))schedule()
  }
 }
 async function login({credential}){
+ function failed(message){
+  if(!panel.open){panel.showModal();updateStorage();googleButton()}
+  $('#accountError').textContent=message
+ }
  $('#accountError').textContent=''
  try{
   const {session}=await request('/login',{credential})
   if(state.session&&state.session.split('.')[0]!==session.split('.')[0]){
    await request('/logout',{},session).catch(()=>{})
-   $('#accountError').textContent='請使用原帳號，或先登出並清除此裝置的同步紀錄。'
+   failed('請使用原帳號，或先登出並清除此裝置的同步紀錄。')
    return
   }
   state.session=session;state.expired=false;state.prompted=true
   banner.hidden=true;persist();changed(true);await sync()
- }catch{$('#accountError').textContent='登入未完成，請重試。本機選擇仍會保留。'}
+ }catch{failed('登入未完成，請重試。本機選擇仍會保留。')}
 }
+let loadingGoogle=false,initialized=''
 function googleButton(){
  const target=$('#googleButton')
- target.replaceChildren()
- if(!client||inApp||(state.session&&!state.expired))return
+ if(!client||inApp||loginGroup.hidden||loadingGoogle)return
  const render=()=>{
-  if(!panel.open)return
-  const google=window.google.accounts.id
-  google.initialize({client_id:client,callback:login,auto_select:false})
-  google.renderButton(target,{theme:'outline',size:'large',shape:'pill',locale:'zh_TW'})
+  loadingGoogle=false
+  if(loginGroup.hidden)return
+  const google=window.google?.accounts?.id
+  if(!google)return
+  if(initialized!==client){
+   google.initialize({client_id:client,callback:login,auto_select:false})
+   initialized=client
+   headerTarget.replaceChildren()
+   target.replaceChildren()
+  }
+  const options={theme:'outline',size:'large',shape:'pill',locale:'zh_TW'}
+  if(!headerTarget.childElementCount){
+   google.renderButton(headerTarget,{...options,text:'signin',width:100})
+   fallback.hidden=!!headerTarget.childElementCount
+  }
+  if(panel.open&&!target.childElementCount)google.renderButton(target,options)
  }
  if(window.google?.accounts?.id)return render()
+ loadingGoogle=true
  const script=document.createElement('script')
  script.src='https://accounts.google.com/gsi/client'
  script.onload=render
- script.onerror=()=>{$('#accountError').textContent='無法載入 Google 登入，請確認網路或改用系統瀏覽器。'}
+ script.onerror=()=>{loadingGoogle=false;$('#accountError').textContent='無法載入 Google 登入，請確認網路或改用系統瀏覽器。'}
  document.head.append(script)
 }
+fallback.onclick=()=>status.click()
 status.onclick=()=>{
  banner.hidden=true
  $('#accountError').textContent=''
@@ -189,7 +211,7 @@ export function initStorage(onChange,items){
   if(e.key!==storageKey&&e.key!==null)return
   const next=load(),different=next.session!==state.session
   state=next;rebuild();updateStorage();changed(different)
-  if(different&&panel.open)googleButton()
+  if(different)googleButton()
  })
  window.addEventListener('online',sync)
  window.addEventListener('offline',updateStorage)
@@ -200,7 +222,7 @@ export function configureStorage(base,googleId){
  url=base;client=googleId||''
  if(state.session&&!client)problem=true
  updateStorage()
- if(panel.open)googleButton()
+ googleButton()
  sync()
 }
 
