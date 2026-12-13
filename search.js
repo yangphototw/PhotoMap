@@ -31,7 +31,7 @@ export function addressTerms(input){
  if(/\d+號/.test(norm(input)))variants.splice(1,0,addr.replace(/(^|\s)\S{1,4}[區鄉鎮]\s/,' '),broad)
  return [...new Set(variants.map(x=>x.trim()).filter(Boolean))].slice(0,4)
 }
-async function search(input,map,signal){
+async function search(input,map,signal,live){
  let s=norm(input)
  const short=s.match(/^https:\/\/maps\.app\.goo\.gl\/([A-Za-z0-9_-]{5,80})(?:[?#/]|$)/i)
  if(short&&endpoint){
@@ -50,7 +50,7 @@ async function search(input,map,signal){
  const {lat,lng}=map.getCenter()
  const number=norm(s).match(/(\d+(?:[-之]\d+)?)號/)?.[1]
  const results=[]
- for(const q of addressTerms(s)){
+ for(const q of addressTerms(s).slice(0,live?1:4)){
   const params=new URLSearchParams({lang:'default',limit:10,lat,lon:lng,q})
   const r=await fetch('https://photon.komoot.io/api/?'+params,{signal})
   if(!r.ok)throw Error('地址服務暫時忙碌，請稍後再試。')
@@ -80,16 +80,40 @@ export function locationSearch(input,anchor,map,pick,local=()=>[]){
  const box=document.createElement('div')
  box.className='location-results';box.hidden=true;box.setAttribute('aria-live','polite')
  anchor.append(box)
- let request
- function close(){request?.abort();box.hidden=true;box.replaceChildren()}
+ box.id=(input.id||anchor.id)+'-suggestions'
+ box.setAttribute('role','listbox')
+ box.setAttribute('aria-label','地點建議')
+ input.autocomplete='off'
+ input.enterKeyHint='search'
+ input.setAttribute('role','combobox')
+ input.setAttribute('aria-autocomplete','list')
+ input.setAttribute('aria-controls',box.id)
+ input.setAttribute('aria-expanded','false')
+ let request,delay,composing=false,active=-1,inFlight
+ const cache=new Map()
+ function cancel(){
+  clearTimeout(delay);request?.abort();request=null;inFlight=null
+ }
+ function close(){
+  cancel();box.hidden=true;box.replaceChildren()
+  active=-1;input.removeAttribute('aria-activedescendant')
+  input.setAttribute('aria-expanded','false')
+ }
  function display(items,message){
   box.replaceChildren();box.hidden=false
+  input.setAttribute('aria-expanded','true')
+  active=-1;input.removeAttribute('aria-activedescendant')
+  box.scrollTop=0
   if(message){
    const msg=document.createElement('p');msg.textContent=message;box.append(msg)
   }
-  for(const item of items){
+  for(const [i,item] of items.entries()){
    const button=document.createElement('button')
    button.type='button'
+   button.id=box.id+'-'+i;button.tabIndex=-1
+   button.setAttribute('role','option')
+   button.setAttribute('aria-selected','false')
+   button.onmousedown=e=>e.preventDefault()
    const name=document.createElement('strong'),label=document.createElement('small')
    name.textContent=item.title;label.textContent=(item.approx?'附近位置 · ':'')+item.detail
    button.append(name,label)
@@ -97,33 +121,74 @@ export function locationSearch(input,anchor,map,pick,local=()=>[]){
    box.append(button)
   }
  }
- async function run(){
-  close()
+ async function run(live=false){
+  if(composing)return
   const text=input.value.trim()
+  if(!live&&inFlight?.text===text&&!parseLocation(text)){
+   inFlight.retry=true
+   return
+  }
+  cancel()
   if(!text){display([],'請輸入地址、地標、座標或 Google 地圖連結。');return}
   const here=local()
+  const center=map.getCenter()
+  const key=[text,center.lat.toFixed(2),center.lng.toFixed(2)].join('|')
   const controller=request=new AbortController()
+  const current=inFlight={text,retry:false}
   const timer=setTimeout(()=>controller.abort('timeout'),11000)
-  display(here,'搜尋地址與地標中…')
+  if(!live)display(here,'搜尋地址與地標中…')
   try{
-   const items=await search(text,map,controller.signal)
-   if(request!==controller||controller.signal.aborted)return
-   if(items[0].direct){close();pick(items[0]);return}
-   display([...here,...items],items.every(x=>x.approx)?'未確認完整地址，請核對地名並微調位置。':'選擇位置')
+   const cached=cache.get(key)
+   const reuse=cached&&(live||cached.some(item=>!item.approx))
+   const items=reuse?cached:await search(text,map,controller.signal,live)
+   if(request!==controller||controller.signal.aborted||text!==input.value.trim())return
+   if(items[0].direct&&!live){close();input.blur();pick(items[0]);return}
+   if(cache.size>=25)cache.delete(cache.keys().next().value)
+   cache.set(key,items)
+   display([...here,...items].slice(0,7),items.every(x=>x.approx)?'未確認完整地址，請核對地名並微調位置。':live?'建議地點':'選擇位置')
   }catch(e){
-   if(request===controller&&!box.hidden)display(here,controller.signal.aborted?'搜尋逾時，請再試一次。':e instanceof TypeError?'暫時無法連線，請稍後重試。':e.message)
-  }finally{clearTimeout(timer)}
+   if(request!==controller)return
+   if(live){
+    if(!here.length)display([],'試試補上縣市，或按搜尋查看更多結果。')
+   }else display(here,controller.signal.aborted?'搜尋逾時，請再試一次。':e instanceof TypeError?'暫時無法連線，請稍後重試。':e.message)
+  }finally{
+   clearTimeout(timer)
+   if(inFlight===current){
+    inFlight=null
+    if(live&&current.retry&&!cache.get(key)?.some(item=>!item.approx))run()
+   }
+  }
  }
- input.addEventListener('input',close)
- anchor.addEventListener('keydown',e=>{
-  if(box.hidden)return
+ function suggest(e){
+  close()
+  const text=input.value.trim()
+  if(composing||e?.isComposing||!text)return
+  const here=local()
+  if(here.length)display(here,'拾景景點')
+  if(text.length<2||(/^https?:|^[\d\s.,，+-]+$/i.test(text)&&!parseLocation(text)))return
+  delay=setTimeout(()=>run(true),360)
+ }
+ input.addEventListener('compositionstart',()=>{composing=true;close()})
+ input.addEventListener('compositionend',()=>{composing=false;suggest()})
+ input.addEventListener('input',suggest)
+ input.addEventListener('keydown',e=>{
+  if(composing||e.isComposing||e.keyCode===229)return
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return}
+  if(e.key==='Tab'){close();return}
   const buttons=[...box.querySelectorAll('button')]
-  const index=buttons.indexOf(e.target)
-  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();input.focus()}
-  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+  if(e.key==='Enter'){
    e.preventDefault()
-   const next=index+(e.key==='ArrowDown'?1:-1)
-   ;(buttons[next]||input).focus()
+   if(buttons[active])buttons[active].click()
+   else if(input.form?.id==='search')input.form.requestSubmit()
+   else run()
+  }
+  if(buttons.length&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
+   e.preventDefault()
+   cancel()
+   active=e.key==='ArrowDown'?(active+1)%buttons.length:active<=0?buttons.length-1:active-1
+   buttons.forEach((b,i)=>b.setAttribute('aria-selected',String(i===active)))
+   input.setAttribute('aria-activedescendant',buttons[active].id)
+   buttons[active].scrollIntoView({block:'nearest'})
   }
  })
  const outside=e=>{if(!anchor.contains(e.target))close()}

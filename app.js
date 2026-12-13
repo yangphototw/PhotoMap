@@ -227,7 +227,7 @@ const mapSearch=locationSearch(query,$('#search'),map,item=>{
  content.append(label,document.createElement('br'),document.createTextNode(item.approx?'附近位置，可再微調':item.detail),btn)
  L.popup({autoPanPaddingTopLeft:[20,130]}).setLatLng(item.point).setContent(content).openOn(map)
 },()=>visible().slice(0,3).map(s=>({title:s.title,detail:'拾景 · '+(s.area||coords(s)),spot:s})))
-query.oninput=()=>{render();scheduleMap()}
+query.oninput=e=>{if(!e.isComposing){render();scheduleMap()}}
 $('#search').onsubmit=e=>{
  e.preventDefault()
  if(!query.value.trim()){mapSearch.close();fit();return}
@@ -291,8 +291,7 @@ function upload(files,p=map.getCenter(),suggested='',picked=false){
   }
   status.textContent=item.approx?'已移到附近，請拖動標記確認實際機位。':'已定位，可拖動標記微調機位。'
  })
- $('#find').onclick=lookup.run
- $('#place').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#find').click()}}
+ $('#find').onclick=()=>lookup.run()
  $('#nextStep').onclick=()=>form.elements.namedItem('title').scrollIntoView({behavior:'smooth',block:'start'})
  const editor=createEditor(form,(shot,count,loading)=>{
   ready=!!shot&&!loading

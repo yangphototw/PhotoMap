@@ -14,7 +14,7 @@
 
 使用 Node 24，依序執行 `npm ci`、`npm run dev`。發布前執行 `npm run build` 和 `npm test`，測試使用本機 Edge 和模擬的 GitHub 回應。將 docs 與原始碼一起推送至 main，GitHub Pages 從 /docs 發布。
 
-地圖由 OpenStreetMap 提供，地名查詢使用 Photon。搜尋地名時會傳送查詢文字與地圖中心。地圖與上傳表單均可搜尋台灣門牌、地標、Google Maps 連結或座標。短網址僅解析 maps.app.goo.gl 對 Google 地圖的直接轉址，請核對候選結果並微調實際拍攝位置。
+地圖由 OpenStreetMap 提供，地名查詢使用 Photon。輸入兩字並停頓 360 毫秒後會自動傳送搜尋文字與地圖中心至 Photon 取得建議。可點選建議或用上下鍵和 Enter 選取，Esc 關閉。地圖與上傳表單均可搜尋台灣門牌、地標、Google Maps 連結或座標。短網址僅解析 maps.app.goo.gl 對 Google 地圖的直接轉址，請核對候選結果並微調實際拍攝位置。
 
 ## 地圖主題
 
