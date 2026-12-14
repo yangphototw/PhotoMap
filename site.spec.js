@@ -405,6 +405,7 @@ test('coauthor credits, shortcuts, pinned account and edit isolation',async({pag
  await page.click('.manage-ig')
  await page.fill('#addIG input','yang._.photo')
  await page.click('#addIG button')
+ expect(await page.inputValue('[name=instagram]')).toBe('@yang._.photo')
  await page.fill('#addIG input','@street.photo')
  await page.click('#addIG button')
  await page.screenshot({path:'test-results/ig-settings.png',animations:'disabled'})

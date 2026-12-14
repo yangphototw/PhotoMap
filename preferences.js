@@ -99,6 +99,7 @@ function message(){
  return '已同步'
 }
 export function updateStorage(){
+ document.querySelector('#modal[open] .ig-entry')?.dispatchEvent(new Event('accounts-changed'))
  const msg=message()
  loginGroup.hidden=!!state.session&&!state.expired
  status.title=msg+' · 管理紀錄'

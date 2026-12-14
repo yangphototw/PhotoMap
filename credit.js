@@ -6,6 +6,9 @@ export const igField='<section class="ig-entry"><label class="ig-field">Instagra
 
 export function setupIG(form,initial,team=[]){
  const {preferred}=accounts()
+ let previous=JSON.stringify(accounts())
+ let lastPreferred=preferred
+ let manual=false
  const fresh=initial===undefined
  const picker=form.querySelector('.ig-switch')
  const extra=form.elements.namedItem('collaborators')
@@ -32,9 +35,9 @@ export function setupIG(form,initial,team=[]){
   picker.replaceChildren()
   const {names,preferred}=accounts()
   for(const n of names){
-  const b=document.createElement('button')
-  b.type='button';b.dataset.name=n;b.textContent='@'+n+(preferred==='@'+n?' · 預設':'')
-  b.onclick=()=>{input.value='@'+n;input.dispatchEvent(new Event('input',{bubbles:true}))}
+   const b=document.createElement('button')
+   b.type='button';b.dataset.name=n;b.textContent='@'+n+(preferred==='@'+n?' · 預設':'')
+   b.onclick=()=>{input.value='@'+n;input.dispatchEvent(new Event('input',{bubbles:true}))}
    picker.append(b)
   }
   picker.append(manage)
@@ -42,23 +45,25 @@ export function setupIG(form,initial,team=[]){
  }
  manage.onclick=()=>{
   const settings=document.querySelector('#igSettings')
-  const panel=document.querySelector('#account')
-  const before=accounts().preferred
   document.querySelector('#storage').click()
   settings.open=true
   settings.scrollIntoView({block:'nearest'})
-  panel.addEventListener('close',()=>{
-   if(!form.isConnected)return
-   const current=accounts().preferred
-   if(fresh&&current!==before){
-    input.dataset.fixed=current.startsWith('@')?'yes':''
-    input.value=current?'@'+handle(current):''
-    input.dispatchEvent(new Event('input',{bubbles:true}))
-   }
-   renderPicker()
-  },{once:true})
  }
- input.oninput=()=>{input.setCustomValidity(handle(input.value)===null?invalidIG:'');refresh()}
+ input.closest('.ig-entry').addEventListener('accounts-changed',()=>{
+  const settings=accounts(),signature=JSON.stringify(settings)
+  if(signature===previous)return
+  previous=signature
+  const current=settings.preferred
+  if(fresh&&current!==lastPreferred&&(!manual||document.querySelector('#account').open)){
+   input.dataset.fixed=current.startsWith('@')?'yes':''
+   input.value=current?'@'+handle(current):''
+   input.dispatchEvent(new Event('input',{bubbles:true}))
+   manual=false
+  }
+  lastPreferred=current
+  renderPicker()
+ })
+ input.oninput=()=>{manual=true;input.setCustomValidity(handle(input.value)===null?invalidIG:'');refresh()}
  input.addEventListener('ig-prefill',refresh)
  renderPicker()
  input.onblur=()=>{
