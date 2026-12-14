@@ -64,6 +64,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
  form.elements.namedItem('note').value=fields.note||''
  const showTime=setupTime(form),postShot={takenAt:fields.shotTimes?.[0]||''}
  function refresh(){
+  form.classList.toggle('has-cover',!!shots.length)
   showTime(shots[selected]||postShot)
   $('#pointSummary').textContent=precise(point)+'　'+headingText(heading)
   $('#photoCount').textContent=`照片　${shots.length} / 8`
@@ -127,7 +128,8 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
   if(busy||shots.length>8)return
   const title=form.elements.namedItem('title').value.trim()
   if(!title){status.textContent='請輸入景點名稱';return}
-  const author=form.elements.namedItem('author').value.trim()||'匿名攝影師'
+  const alias=form.elements.namedItem('author')
+  const author=alias.disabled?'匿名攝影師':alias.value.trim()||'匿名攝影師'
   const updated={...s,...sharing(),title,author,shotTimes:(shots.length?shots:[postShot]).map(x=>x.takenAt||''),...instagram(),note:form.elements.namedItem('note').value.trim(),heading,lat:point.lat,lng:point.lng}
   if(!shots.length&&!updated.post){status.textContent='請保留 IG 貼文或加入照片。';return}
   const added=shots.filter(x=>x.original==null)
@@ -144,6 +146,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
   }catch(err){
    busy=false
    for(const el of form.elements)el.disabled=false
+   form.dispatchEvent(new Event('postchange'))
    status.textContent=err.message||'儲存失敗，請稍後重試'
    refresh()
   }

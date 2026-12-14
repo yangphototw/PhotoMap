@@ -38,9 +38,12 @@ export function setupIG(form,initial,team=[]){
   const post=form.elements.namedItem('post')
   const hasPost=!!(post&&!post.disabled&&postUrl(post.value))
   const alias=form.querySelector('[name=nickname],[name=author]')
-  input.required=hasPost&&!others?.length&&['','我','匿名攝影師'].includes(alias.value.trim())
+  const useIG=post.required||hasPost||names.length>0
+  ;(alias.closest('label')||alias).hidden=useIG
+  alias.disabled=useIG
+  input.required=hasPost&&!others?.length
   form.querySelector('.ig-label').textContent=hasPost?'Instagram 署名':'Instagram 署名（選填）'
-  alias.placeholder=names.length?'自訂顯示名稱（留白使用 IG 署名）':'公開署名（選填）'
+  alias.placeholder='公開署名（選填）'
  }
  extra.oninput=validate
  form.querySelector('[name=nickname],[name=author]').addEventListener('input',validate)

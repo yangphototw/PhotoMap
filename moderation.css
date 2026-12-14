@@ -10,7 +10,7 @@
 .review summary{cursor:pointer;padding:12px 0}
 .review input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin-right:8px}
 ig-tile{display:block;position:relative;overflow:hidden;border-radius:13px;background:#eee url('./public/ig-cover.svg') center/cover;pointer-events:none;isolation:isolate}
-ig-tile iframe{position:absolute;top:0;left:0;border:0;width:360px;height:560px;transform-origin:0 0;pointer-events:none}
+ig-tile iframe{position:absolute;top:0;left:0;border:0;width:360px;height:760px;transform-origin:0 0;pointer-events:none}
 .pin ig-tile{width:100%;height:100%}
 article ig-tile{flex:0 0 33%;height:94px}
 .work-grid ig-tile{width:100%;aspect-ratio:1}

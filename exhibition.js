@@ -9,7 +9,9 @@ import './exhibition.css'
 
 export function igTile(s){
  const url=s.embedOnly&&postUrl(s.post)
- return url?'<ig-tile data-post="'+url+'" aria-hidden="true"></ig-tile>':''
+ const focus=s.igFocus
+ const attrs=Number.isInteger(focus?.x)&&Number.isInteger(focus?.y)?' data-x="'+focus.x+'" data-y="'+focus.y+'"':''
+ return url?'<ig-tile data-post="'+url+'"'+attrs+' aria-hidden="true"></ig-tile>':''
 }
 const observe=new IntersectionObserver(entries=>{
  for(const {target,isIntersecting} of entries){
@@ -42,7 +44,7 @@ customElements.define('ig-tile',class extends HTMLElement{
   const reel=this.dataset.post.includes('/reel/')
   const w=this.clientWidth,h=this.clientHeight
   const scale=Math.max(w/258,h/(reel?316:180))
-  const x=w/2-173*scale,y=h/2-(reel?260:166)*scale
+  const x=w/2-(Number(this.dataset.x)||173)*scale,y=h/2-(Number(this.dataset.y)||(reel?260:166))*scale
   frame.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')'
  }
 })
@@ -91,6 +93,54 @@ export function displayPost(box,value,auto=false){
   box.append(frame,hint)
  }
  if(auto)btn.click()
+}
+function setupCrop(preview,initial){
+ const panel=document.createElement('details')
+ panel.className='ig-crop'
+ panel.innerHTML='<summary>調整縮圖</summary><div class="crop-body"><div class="crop-window" tabindex="0" role="group" aria-label="拖曳照片或用方向鍵調整縮圖"></div><div class="crop-controls"><small>拖曳照片，或用滑桿往下取景</small><input type="range" aria-label="上下取景" max="540"><button type="button">重設</button></div></div>'
+ preview.before(panel)
+ const box=panel.querySelector('.crop-window'),slider=panel.querySelector('input')
+ let url='',focus,drag
+ const defaults=()=>({x:173,y:url.includes('/reel/')?260:166})
+ function move(x,y){
+  focus={x:Math.max(130,Math.min(212,Math.round(x))),y:Math.max(+slider.min,Math.min(540,Math.round(y)))}
+  slider.value=focus.y
+  const tile=box.firstElementChild
+  if(tile){tile.dataset.x=focus.x;tile.dataset.y=focus.y;tile.resize()}
+ }
+ function draw(){
+  box.innerHTML=panel.open&&url?igTile({embedOnly:true,post:url,igFocus:focus}):''
+ }
+ panel.ontoggle=draw
+ slider.oninput=()=>move(focus.x,+slider.value)
+ panel.querySelector('button').onclick=()=>move(defaults().x,defaults().y)
+ box.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return
+  box.setPointerCapture(e.pointerId)
+  const scale=Math.max(box.clientWidth/258,box.clientHeight/(url.includes('/reel/')?316:180))
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:focus,scale}
+ }
+ box.onpointermove=e=>{
+  if(drag?.id===e.pointerId)move(drag.start.x-(e.clientX-drag.x)/drag.scale,drag.start.y-(e.clientY-drag.y)/drag.scale)
+ }
+ box.onlostpointercapture=()=>{drag=null}
+ box.onkeydown=e=>{
+  const delta={ArrowLeft:[-5,0],ArrowRight:[5,0],ArrowUp:[0,-5],ArrowDown:[0,5]}[e.key]
+  if(delta){e.preventDefault();move(focus.x+delta[0],focus.y+delta[1])}
+ }
+ return {
+  change(next){
+   panel.hidden=!next
+   if(!next){panel.open=false;return}
+   if(next===url)return
+   url=next
+   slider.min=url.includes('/reel/')?218:146
+   const start=url===initial.post&&initial.igFocus||defaults()
+   move(start.x,start.y)
+   draw()
+  },
+  value:()=>panel.hidden||!focus||(focus.x===173&&focus.y===defaults().y)?null:focus
+ }
 }
 export function setupSharing(form,library,initial={},edit=false){
  const input=form.elements.namedItem('post'),section=form.querySelector('.post-input')
@@ -172,6 +222,7 @@ export function setupSharing(form,library,initial={},edit=false){
   form.querySelector('#pick').before(preview)
   preview.classList.add('ig-stage')
  }
+ const crop=setupCrop(preview,initial)
  const check=()=>{
   clearTimeout(timer)
   clearTimeout(lookup)
@@ -187,6 +238,7 @@ export function setupSharing(form,library,initial={},edit=false){
    note.textContent=originalHint
   }
   const url=input.disabled?'':postUrl(input.value)
+  crop.change(url)
   input.setCustomValidity(url===null?invalidPost:'')
   postHelp.textContent=url===null?invalidPost:hint
   postHelp.classList.toggle('bad-link',url===null)
@@ -252,6 +304,7 @@ export function setupSharing(form,library,initial={},edit=false){
  help.textContent=linked?'取消勾選可從作品地圖移除，景點仍然公開。':sessionToken()?'勾選後，大家可從這筆投稿看到你加入地圖的其他作品。':'登入 Google 後可在編輯時加入個人作品地圖。'
  return ()=>({
   post:input.disabled?'':postUrl(input.value),
+  igFocus:crop.value(),
   placeId:group.value||(edit&&linkedPlace(initial)?initial.id:undefined),
   portfolio:linked===box.checked?undefined:box.checked
  })

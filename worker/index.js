@@ -38,9 +38,11 @@ export function record(input){
  const post=postUrl(input.post??'')
  check(post!==null,invalidPost)
  if(input.placeId!=null)check(typeof input.placeId==='string'&&idPattern.test(input.placeId),'景點編號錯誤')
+ const focus=input.igFocus
+ if(focus!=null)check(post&&Number.isInteger(focus.x)&&focus.x>=130&&focus.x<=212&&Number.isInteger(focus.y)&&focus.y>=(post.includes('/reel/')?218:146)&&focus.y<=540,'縮圖位置無效')
  const times=input.shotTimes
  if(times!==undefined)check(Array.isArray(times)&&times.length>0&&times.length<=8&&times.every(t=>t===''||validTime(t)),'拍攝時間無效')
- return {id,title,heading,...(times?{shotTimes:times}:{}),...(input.collaborators===undefined?{}:{collaborators}),...(input.post===undefined?{}:{post}),...(input.placeId?{placeId:input.placeId}:{}),...(input.instagram===undefined?{}:{instagram}),note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
+ return {id,title,heading,...(focus?{igFocus:{x:focus.x,y:focus.y}}:{}),...(times?{shotTimes:times}:{}),...(input.collaborators===undefined?{}:{collaborators}),...(input.post===undefined?{}:{post}),...(input.placeId?{placeId:input.placeId}:{}),...(input.instagram===undefined?{}:{instagram}),note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
   author:cleanText(input.author||'',24)||'匿名攝影師',camera:cleanCamera(input.camera),time:Date.now()}
 }
 // Accept a single baseline JPEG scan from canvas. Strip APP and comment segments.
