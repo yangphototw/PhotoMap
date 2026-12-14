@@ -34,7 +34,17 @@ const sizes=new ResizeObserver(entries=>entries.forEach(({target})=>target.resiz
 customElements.define('ig-tile',class extends HTMLElement{
  connectedCallback(){observe.observe(this);sizes.observe(this)}
  disconnectedCallback(){clearTimeout(this.timer);observe.unobserve(this);sizes.unobserve(this)}
- resize(){if(this.firstChild)this.firstChild.style.transform='scale('+this.clientWidth/360+')'}
+ resize(){
+  const frame=this.firstElementChild
+  if(!frame||!this.clientWidth||!this.clientHeight)return
+  // The embed is cross-origin. Fit a central photo region in its 360px layout,
+  // leaving room for the profile bar, scrollbar and carousel controls.
+  const reel=this.dataset.post.includes('/reel/')
+  const w=this.clientWidth,h=this.clientHeight
+  const scale=Math.max(w/258,h/(reel?316:180))
+  const x=w/2-173*scale,y=h/2-(reel?260:166)*scale
+  frame.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')'
+ }
 })
 export const placeKey=s=>s.placeId||s.id
 export function places(rows){

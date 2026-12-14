@@ -404,6 +404,23 @@ test('IG link as cover, URL account, manual overrides and adding a photo later',
  await expect(page.locator('.pin ig-tile iframe').first()).toHaveAttribute('src','https://www.instagram.com/reel/Abc123_/embed/')
  await page.click('#mobileList')
  await expect(page.locator('article ig-tile iframe')).toHaveCount(1)
+ const crop=await page.locator('article ig-tile').evaluate(tile=>{
+  const frame=tile.firstChild
+  const check=()=>{
+   const a=tile.getBoundingClientRect(),b=frame.getBoundingClientRect(),scale=b.width/360
+   return [(a.top-b.top)/scale,(a.bottom-b.top)/scale,(a.left-b.left)/scale,(a.right-b.left)/scale]
+  }
+  const reel=check()
+  tile.dataset.post='https://www.instagram.com/p/Abc123_/'
+  tile.resize()
+  return [reel,check()]
+ })
+ for(const [i,[top,bottom,left,right]] of crop.entries()){
+  expect(top).toBeGreaterThan(64)
+  expect(bottom).toBeLessThan(i?260:425)
+  expect(left).toBeGreaterThan(40)
+  expect(right).toBeLessThan(305)
+ }
  await page.click('.info')
  await page.route('**/report',r=>r.fulfill({headers:{'Access-Control-Allow-Origin':testUrl},json:{ok:true}}))
  await page.click('#reportSpot')
