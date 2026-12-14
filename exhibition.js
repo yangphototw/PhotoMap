@@ -1,7 +1,7 @@
 import L from 'leaflet'
 import {MarkerClusterGroup} from 'leaflet.markercluster'
 import {postUrl,postHandle,invalidPost,handle} from './instagram.js'
-import {credit} from './credit.js'
+import {credit,selectedAuthors} from './credit.js'
 import {sessionToken,myPortfolio} from './preferences.js'
 import {recent,endpoint,connect} from './community.js'
 import {base} from './themes.js'
@@ -106,12 +106,34 @@ export function setupSharing(form,library,initial={},edit=false){
  suggestions.setAttribute('role','group')
  suggestions.setAttribute('aria-label','貼文作者')
  account.closest('label').after(suggestions)
- let manual=false,timer,lookup,revision=0,selected=false
+ const extra=form.elements.namedItem('collaborators')
+ let manual=false,timer,lookup,revision=0,beforeSelection
  function highlight(){
-  for(const b of suggestions.children)b.setAttribute('aria-pressed',handle(account.value)===b.dataset.name)
+  const chosen=selectedAuthors(form)||[]
+  for(const b of suggestions.children)b.setAttribute('aria-pressed',chosen.includes(b.dataset.name))
+  if(!suggestions.hidden)note.textContent=chosen.length
+   ?'已選 '+chosen.length+' 位，可複選或再次點選取消。'+(chosen.length>1?'下方可更換主要署名。':'')
+   :'請選擇作者（可複選），第一位為主要署名。'
  }
- account.addEventListener('input',()=>{manual=true;selected=false;note.textContent=originalHint;highlight()})
- form.elements.namedItem('collaborators').addEventListener('input',()=>{manual=true;selected=false})
+ function changed(){
+  manual=true
+  beforeSelection=null
+  note.textContent=originalHint
+  highlight()
+ }
+ account.addEventListener('input',changed)
+ extra.addEventListener('input',changed)
+ function toggleAuthor(name){
+  const chosen=selectedAuthors(form)
+  if(!chosen){note.textContent='請先修正署名欄位中的帳號。';return}
+  const next=chosen.includes(name)?chosen.filter(n=>n!==name):[...chosen,name]
+  if(next.length>6){note.textContent='最多可選 6 位作者，請先取消一位。';return}
+  const previous=beforeSelection||{main:account.value,team:extra.value,manual}
+  account.value=next.length?'@'+next[0]:''
+  extra.value=next.slice(1).map(n=>'@'+n).join('、')
+  account.dispatchEvent(new Event('input',{bubbles:true}))
+  beforeSelection=previous
+ }
  async function authors(url,version){
   if(!form.isConnected||!form.closest('dialog')?.open||version!==revision)return
   let names=[]
@@ -137,16 +159,10 @@ export function setupSharing(form,library,initial={},edit=false){
    note.textContent='已從公開貼文帶入作者，請確認署名。'
    return
   }
-  if(!manual)note.textContent=account.value?'已保留目前署名。點選下方貼文作者即可切換。':'請選擇這篇作品的署名。其他作者可另加為共同攝影師。'
   for(const n of names){
    const b=document.createElement('button')
    b.type='button';b.dataset.name=n;b.textContent='@'+n
-   b.onclick=()=>{
-    account.value='@'+n
-    account.dispatchEvent(new Event('input',{bubbles:true}))
-    selected=true
-    note.textContent='已選擇署名，可點選其他作者切換。'
-   }
+   b.onclick=()=>toggleAuthor(n)
    suggestions.append(b)
   }
   suggestions.hidden=false
@@ -162,7 +178,14 @@ export function setupSharing(form,library,initial={},edit=false){
   const version=++revision
   suggestions.replaceChildren()
   suggestions.hidden=true
-  if(selected){selected=false;manual=false}
+  if(beforeSelection){
+   account.value=beforeSelection.main
+   extra.value=beforeSelection.team
+   manual=beforeSelection.manual
+   beforeSelection=null
+   account.dispatchEvent(new Event('ig-prefill'))
+   note.textContent=originalHint
+  }
   const url=input.disabled?'':postUrl(input.value)
   input.setCustomValidity(url===null?invalidPost:'')
   postHelp.textContent=url===null?invalidPost:hint

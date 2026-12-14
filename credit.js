@@ -4,6 +4,12 @@ import './credit.css'
 
 export const igField='<section class="ig-entry"><label class="ig-field"><span class="ig-label">Instagram 署名（選填）</span><input name="instagram" placeholder="@帳號、個人檔案網址或多位作者" maxlength="512" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><small>填寫後會公開連結到你的 IG，並標示「未驗證」。</small></label><div class="ig-switch"></div><details class="ig-team"><summary>＋ 共同攝影師署名</summary><label>共同攝影師 IG<input name="collaborators" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@帳號一、@帳號二"></label><small>以逗號或空格分隔，最多 5 位。請先取得同意，署名會公開，不會授予編輯權限。</small></details><label class="ig-primary" hidden>主要署名<select name="primaryIG"></select><small>其餘帳號將列為共同攝影師，可在上方移除。</small></label></section>'
 
+const split=value=>value.trim().split(/(?:\s+(?:和|與|and|&)\s+|[\s,，、和與]+)/i).filter(Boolean)
+export function selectedAuthors(form){
+ const main=handle(form.elements.namedItem('instagram').value)
+ const others=coauthors(split(form.elements.namedItem('collaborators').value),main)
+ return main===null||!others?null:[main,...others].filter(Boolean)
+}
 export function setupIG(form,initial,team=[]){
  const {preferred}=accounts()
  let previous=JSON.stringify(accounts())
@@ -13,7 +19,7 @@ export function setupIG(form,initial,team=[]){
  const picker=form.querySelector('.ig-switch')
  const extra=form.elements.namedItem('collaborators')
  const selector=form.elements.namedItem('primaryIG')
- const split=value=>value.trim().split(/(?:\s+(?:和|與|and|&)\s+|[\s,，、和與]+)/i).filter(Boolean)
+
  const members=()=>coauthors(split(extra.value),handle(input.value))
  extra.value=team.map(name=>'@'+name).join('、')
  if(team.length)extra.closest('details').open=true
