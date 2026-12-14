@@ -3,7 +3,7 @@ import {MarkerClusterGroup} from 'leaflet.markercluster'
 import {postUrl,postHandle,invalidPost,handle} from './instagram.js'
 import {credit} from './credit.js'
 import {sessionToken,myPortfolio} from './preferences.js'
-import {recent,endpoint} from './community.js'
+import {recent,endpoint,connect} from './community.js'
 import {base} from './themes.js'
 import './exhibition.css'
 
@@ -116,6 +116,9 @@ export function setupSharing(form,library,initial={},edit=false){
   if(!form.isConnected||!form.closest('dialog')?.open||version!==revision)return
   let names=[]
   try{
+   if(!endpoint)await connect()
+   if(version!==revision||!form.isConnected||!form.closest('dialog')?.open)return
+   if(!endpoint)throw Error('offline')
    const res=await fetch(endpoint+'/ig-authors?post='+encodeURIComponent(url),{signal:AbortSignal.timeout(8500),credentials:'omit',referrerPolicy:'origin'})
    if(res.ok)names=[...new Set((await res.json()).authors.map(handle).filter(Boolean))].slice(0,6)
   }catch{}
@@ -172,7 +175,7 @@ export function setupSharing(form,library,initial={},edit=false){
    account.setCustomValidity('')
    note.textContent=pinned?'已帶入預設帳號，可切換本篇署名。':name?'已從貼文網址帶入，請確認是你的帳號。':url?(saved?'網址未含帳號，已帶入上次的 IG，請確認。':'請依預覽輸入作者帳號。可一次貼上「@作者一 和 @作者二」再選主要署名。'):originalHint
   }
-  if(url&&endpoint){
+  if(url){
    if(!manual&&!account.value)note.textContent='正在讀取公開貼文的作者…'
    lookup=setTimeout(()=>authors(url,version),350)
   }

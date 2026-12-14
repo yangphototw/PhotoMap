@@ -452,6 +452,10 @@ test('IG embed authors auto-fill, selection and slow-response isolation',async({
  await onlineLibrary(page)
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
  await page.route('https://www.instagram.com/**',r=>r.fulfill({body:'preview'}))
+ await page.route('**/health',async r=>{
+  await new Promise(resolve=>setTimeout(resolve,1400))
+  await r.fulfill({headers:{'Access-Control-Allow-Origin':testUrl},json:{ready:true}})
+ })
  const multi=['monto.1107','yang._.photo']
  await page.route('**/ig-authors?*',async r=>{
   const post=new URL(r.request().url()).searchParams.get('post')

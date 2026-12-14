@@ -4,7 +4,12 @@ const id=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 export let endpoint='',googleClient='',queueEnabled=false
 export const owned=new Set()
 try{for(const id of JSON.parse(localStorage.getItem('published')||'[]'))owned.add(id)}catch{}
-export async function connect(){
+let connecting
+export function connect(){
+ if(!connecting)connecting=openLibrary().finally(()=>{connecting=null})
+ return connecting
+}
+async function openLibrary(){
  try{
   const r=await fetch('./uploads.json',{cache:'no-store'})
   const {url}=await r.json()
