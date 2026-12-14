@@ -49,7 +49,7 @@ export function setupIG(form,initial,team=[]){
  if(initial===undefined){
   initial=preferred
   input.dataset.fixed=preferred.startsWith('@')?'yes':''
-  input.nextElementSibling.textContent='帳號會公開並標示「未驗證」。可到「我的紀錄」管理常用帳號。'
+  input.nextElementSibling.textContent='公開顯示 IG 連結，標示為未驗證。'
  }
  const name=handle(initial)
  input.value=name?'@'+name:''
@@ -58,7 +58,7 @@ export function setupIG(form,initial,team=[]){
   validate()
  }
  const manage=document.createElement('button')
- manage.type='button';manage.className='manage-ig';manage.textContent='管理常用帳號'
+ manage.type='button';manage.className='manage-ig';manage.textContent='管理帳號'
  const renderPicker=()=>{
   picker.replaceChildren()
   const {names,preferred}=accounts()

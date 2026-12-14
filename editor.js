@@ -1,3 +1,4 @@
+import {exifTime} from './capture.js'
 import exifr from 'exifr'
 import {cameraData} from './camera.js'
 
@@ -43,7 +44,7 @@ export const studio=`<section class="studio">
 </section>`
 
 async function decode(file){
- const [meta,gps]=await Promise.all([exifr.parse(file).catch(()=>null),exifr.gps(file).catch(()=>null)])
+ const [meta,gps]=await Promise.all([exifr.parse(file,{reviveValues:false}).catch(()=>null),exifr.gps(file).catch(()=>null)])
  const source=await createImageBitmap(file)
  const img=document.createElement('canvas')
  const scale=Math.min(1,1920/Math.max(source.width,source.height))
@@ -57,7 +58,7 @@ async function decode(file){
  thumb.getContext('2d').drawImage(img,(img.width-edge)/2,(img.height-edge)/2,edge,edge,0,0,100,100)
  const direction=meta?.GPSImgDirection
  const heading=Number.isFinite(direction)&&meta.GPSImgDirectionRef==='T'?Math.round(direction)%360:null
- return {img,heading,thumb:thumb.toDataURL('image/jpeg',.8),gps,camera:cameraData(meta),rot:0,x:0,y:0,zoom:1,fit:false}
+ return {img,heading,takenAt:exifTime(meta),thumb:thumb.toDataURL('image/jpeg',.8),gps,camera:cameraData(meta),rot:0,x:0,y:0,zoom:1,fit:false}
 }
 
 export function createEditor(form,change){
@@ -220,7 +221,7 @@ export async function albumPhoto(file){
  try{
   for(const quality of [.91,.82,.7,.55]){
    const img=shot.img.toDataURL('image/jpeg',quality)
-   if(img.startsWith('data:image/jpeg')&&img.length<2796200)return {img,camera:shot.camera}
+   if(img.startsWith('data:image/jpeg')&&img.length<2796200)return {img,camera:shot.camera,takenAt:shot.takenAt}
   }
   throw Error('照片超過 2 MB')
  }finally{shot.img.width=0}

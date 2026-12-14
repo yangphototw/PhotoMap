@@ -14,7 +14,8 @@ import {adjust,positionIcon,precise,headingText,placementOptions} from './positi
 import {editAlbum,claim} from './album.js'
 import {enqueue,initQueue,inQueue} from './outbox.js'
 import {connect,queueEnabled,googleClient,endpoint,owned,recent,submit,editable} from './community.js'
-import {cameraData,cameraFields,issueCamera} from './camera.js'
+import {setupTime,timeField,timeLabel} from './capture.js'
+import {cameraFields,issueCamera} from './camera.js'
 
 function settings(camera){
  const fields=cameraFields(camera).map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')
@@ -123,7 +124,7 @@ function detail(s,selected=0){
  <div class="pad"><small>社群投稿${byline(s)?' ・ '+safe(s.author):''}</small>${credit(s)}<h2>${safe(s.title)}</h2><p>${safe(s.area)} ${precise(s)}</p>
  ${inQueue(s.id)?'<p>上傳處理中</p>':editable(s)?`<div class="manage"><button id="editSpot">編輯景點</button>${pics.length<8?'<button id="appendPhotos">＋ 新增照片</button>':''}</div>`:s.community&&!s.editHash?'<button id="claim">舊投稿編輯授權</button>':''}
  <button id="viewPoint">${icon('map-pin')}查看拍攝位置${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
- <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
+ <div id="details">${timeLabel(s.shotTimes?.[0])}${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  <button id="copy">${icon('copy')}分享</button></div>
  ${s.community?'<button id="reportSpot">⋯ 檢舉或建議修正</button>':''}<section id="related"></section><p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
  if($('#reportSpot'))$('#reportSpot').onclick=()=>reportSpot(s)
@@ -148,7 +149,7 @@ function detail(s,selected=0){
    preload.fetchPriority='low';preload.src=pics[(i+1)%pics.length]
   }
   const camera=s.cameras?.[i]??(i===0?s.camera:null)
-  $('#details').innerHTML=camera?settings(camera):''
+  $('#details').innerHTML=timeLabel(s.shotTimes?.[i])+(camera?settings(camera):'')
   if(camera)icons()
   $('.counter').textContent=`${i+1} / ${pics.length}`
  }
@@ -196,7 +197,7 @@ function swipe(){
  }
  const left=all().filter(s=>!choices[s.id]),s=left[0]
  deck.innerHTML=`<div class="progress">還有 ${left.length}${nextPage?'+':''} 個景點 <button id="saved">♥ 想去 ${Object.values(choices).filter(value=>value===1).length}</button></div>
- ${s?`<div class="stack">${left[1]?`<div class="under"><img fetchpriority="low" src="${left[1].card||left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}<span class="byline">${byline(s)}</span>${credit(s)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
+ ${s?`<div class="stack">${left[1]?`<div class="under"><img fetchpriority="low" src="${left[1].card||left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${timeLabel(s.shotTimes?.[0])}${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}<span class="byline">${byline(s)}</span>${credit(s)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
  <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
  $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
  $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();selectChoice(id,v);render()}
@@ -263,15 +264,19 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
  <input name="title" required maxlength="60" placeholder="景點名稱" aria-label="景點名稱">
  <div class="row place-search"><input id="place" autocomplete="off" placeholder="地址、地標或 Google 地圖連結" aria-label="定位方式"><button type="button" id="find">搜尋</button></div>
  <div id="mini"></div><div class="location-row"><small id="location"></small><button type="button" id="refine">微調位置與方向</button></div>
- <small id="status" role="status">選擇照片後自動讀取 GPS，也可以在地圖上點選位置。</small>
+ <small id="status" role="status">可用照片 GPS 定位，或點地圖選機位。</small>
+ ${timeField}
  <div id="metadata" hidden></div>
  <input name="nickname" maxlength="24" placeholder="公開署名（選填，預設匿名）">
  ${igField}
- ${sharingFields}
+ <details class="more-fields"><summary>拍攝心得與分享設定</summary>
  <input name="note" maxlength="240" placeholder="拍攝心得（選填）">
- <small>照片、座標、方向、署名與拍攝參數將公開。僅此瀏覽器可編輯。送達前請勿關閉頁面。</small>
- <div class="row submit"><button type="button" disabled class="primary" value="public">一鍵公開上傳</button></div></section></form>`)
+ ${sharingFields}</details>
+ <small>照片、機位、拍攝時間與署名將公開。送達前請勿關頁。</small>
+ <div class="row submit"><button type="button" disabled class="primary" value="public">公開上傳</button></div></section></form>`)
  const form=$('#upload'),status=$('#status'),metadata=$('#metadata')
+ const showTime=setupTime(form),postShot={takenAt:''}
+ showTime(postShot)
  const instagram=setupIG(form)
  const sharing=setupSharing(form,all(),{placeId,title:suggested})
  const mini=L.map('mini',{...placementOptions,scrollWheelZoom:false}).setView(p,12);base(mini)
@@ -329,12 +334,14 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
   const embedded=!first&&!!sharing().post
   ready=!!(first||embedded)&&!processing
   form.querySelector('[value=public]').disabled=!ready
-  if(!first&&!manual)status.textContent=embedded?'IG 貼文沒有 GPS，請搜尋地點或點地圖指定機位。':'選擇照片後自動讀取 GPS，也可以在地圖上點選位置。'
+  if(!first&&!manual)status.textContent=embedded?'IG 貼文沒有 GPS，請搜尋地點或點地圖指定機位。':'可用照片 GPS 定位，或點地圖選機位。'
  }
  form.addEventListener('coverchange',updateCover)
  const editor=createEditor(form,(shot,count,loading)=>{
   processing=loading
-  metadata.hidden=!shot
+  metadata.hidden=!shot?.camera&&count<2
+  if(!first&&shot&&postShot.takenAt)shot.takenAt=postShot.takenAt
+  if(first!==shot)showTime(shot||postShot)
   if(!shot){
    if(first&&!angleEdited){heading=null;set(marker.getLatLng(),undefined,false)}
    first=null;updateCover();return
@@ -355,7 +362,7 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
   }
   first=shot
   updateCover()
-  metadata.innerHTML=(count>1?'<small>組圖以第一張的定位與拍攝資訊為準</small>':'')+settings(first.camera)
+  metadata.innerHTML=(count>1?'<small>組圖以第一張的定位與拍攝資訊為準</small>':'')+(first.camera?settings(first.camera):'')
   icons()
  })
  modal.addEventListener('close',()=>{lookup.dispose();mini.remove();editor.dispose()},{once:true})
@@ -378,7 +385,7 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
   const img=first?editor.export():null
   if(first&&!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
   const {lat,lng}=marker.getLatLng().wrap()
-  const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,...instagram(),note:form.note.value.trim(),camera:first?.camera||null,author:form.nickname?.value.trim()||'我',time:Date.now()}
+  const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,shotTimes:[(first||postShot).takenAt||''],...instagram(),note:form.note.value.trim(),camera:first?.camera||null,author:form.nickname?.value.trim()||'我',time:Date.now()}
   const gps=first?.gps
   if(valid(gps?.latitude,gps?.longitude)&&map.distance([lat,lng],[gps.latitude,gps.longitude])>10000){
    s.far=true
@@ -517,7 +524,7 @@ async function published(row,e){
 async function restoreDraft(e){
  const latest=(await recent({ids:e.s.id})).rows[0]
  if(!latest||!editable(latest))throw Error('無法讀取新版或缺少編輯權限。')
- const summary=s=>[s.title,s.author,s.instagram&&'@'+s.instagram,...(s.collaborators||[]).map(n=>'@'+n),s.post,s.note,precise(s),headingText(s.heading)].filter(Boolean).map(safe).join('<br>')
+ const summary=s=>[s.title,s.shotTimes?.filter(Boolean).map(t=>t.replace('T',' ')).join('、'),s.author,s.instagram&&'@'+s.instagram,...(s.collaborators||[]).map(n=>'@'+n),s.post,s.note,precise(s),headingText(s.heading)].filter(Boolean).map(safe).join('<br>')
  dialog(`<div class="pad"><h2>比對景點版本</h2><h3>目前公開版本</h3><p>${summary(latest)}</p>
  <h3>你的草稿</h3><p>${summary(e.s)}</p>
  <button class="primary" id="resumeDraft">以新版為基礎編輯草稿</button></div>`)

@@ -107,10 +107,37 @@ dialog:has(#upload){width:min(980px,96vw);background:#fff}
 .studio{background:#f5f5f7;display:flex;flex-direction:column;justify-content:center;gap:8px}
 .fields{display:flex;flex-direction:column;gap:11px}
 .fields h3{font-size:16px}
+.capture{display:flex;align-items:center;gap:6px;min-width:0;padding:0 6px 0 12px;background:#f3f3f5;border-radius:13px;min-height:44px}
+.fields>.ig-entry .ig-field:not(:focus-within) small,#album .ig-field:not(:focus-within) small{display:none}
+#album .more-fields .preview:empty{display:none}
+#album .ig-entry .manage-ig:only-child{padding:4px 0;background:none;color:#64646b}
+.capture label{font-size:14px;font-weight:600;white-space:nowrap}
+#modal .capture input{min-width:0;width:0;flex:1;padding:9px 2px;border:0;background:none;text-align:right;font-size:16px;font-variant-numeric:tabular-nums}
+.capture input::-webkit-date-and-time-value{text-align:right}
+.capture button{padding:0;width:30px;height:34px;color:#66666b;font-size:19px}
+#details time,#card time{display:block;color:#64646b;font-size:13px;margin:5px 0;font-variant-numeric:tabular-nums}
+.more-fields{border-block:1px solid var(--line);padding:0 2px}
+.more-fields summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;min-height:42px;font-size:14px;font-weight:600}
+.more-fields summary::-webkit-details-marker{display:none}
+.more-fields summary:after{content:'＋';color:#64646b;font-size:17px}
+.more-fields[open] summary:after{content:'−'}
+.more-fields[open]>*:not(summary){margin-bottom:12px}
+#upload .ig-entry .ig-switch:has(.manage-ig:only-child){display:inline-flex;margin:4px 12px 0 0}
+#upload .ig-entry .manage-ig:only-child{padding:5px 0;background:none;color:#64646b}
+#upload .ig-team{display:inline-block;margin-top:5px}
+#upload .ig-team[open]{display:block}
+#upload .ig-team summary{font-size:13px;list-style:none}
+#upload .ig-team summary::-webkit-details-marker{display:none}
+@media(min-width:800px){
+ #upload .source .post-input{max-width:none;display:grid;grid-template-columns:1fr 1fr;align-items:start;column-gap:22px}
+ #upload .source .post-input>label,#upload .source .post-input>small{grid-column:1}
+ #upload .source .post-input>.ig-entry{grid-column:2;grid-row:1/4}
+ #upload .source .ig-field{margin-top:0}
+}
 .fields small{line-height:1.5;font-size:12px}
 .fields #location{font-variant-numeric:tabular-nums;color:#404048}
 .fields #status{margin-top:-6px}
-#mini{height:clamp(146px,20dvh,195px);border-radius:16px}
+#mini{isolation:isolate;height:clamp(146px,20dvh,195px);border-radius:16px}
 #find{background:#efeff2}
 .submit{margin-top:auto;gap:8px}
 .submit button{flex:1;padding:13px 9px;border-radius:16px;font-size:14px}

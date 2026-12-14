@@ -187,6 +187,7 @@ export class PhotoLibrary {
   const count=album.length+files.length
   requireOK(count>0||!!(item.post??old?.post),'請提供照片或 IG 貼文。',400)
   requireOK(count<=8,'每個景點最多 8 張照片',400)
+  if(item.shotTimes)requireOK(item.shotTimes.length===Math.max(1,count),'拍攝時間與照片數量不符',400)
   const indices=order??Array.from({length:count},(_,i)=>i)
   requireOK(Array.isArray(indices)&&indices.length===count&&new Set(indices).size===count&&indices.every(i=>Number.isInteger(i)&&i>=0&&i<count),'照片順序無效',400)
   return {old,album,indices}
@@ -218,6 +219,7 @@ export class PhotoLibrary {
   const {item,hash}=input
   const old=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.id)?.data||'null')
   const photos=indices.map(i=>album[i])
+  if(!item.shotTimes&&old?.shotTimes)item.shotTimes=indices.length?indices.map(i=>old.shotTimes[i]||''):old.shotTimes
   const row={collaborators:old?.collaborators||[],post:old?.post||'',placeId:old?.placeId||item.id,photographer:old?.photographer||'',instagram:old?.instagram||'',...item,editHash:hash,version:(old?.version||0)+1,time:old?.time??item.time,updated:Date.now(),size:(old?.size||0)+added,camera:photos[0]?.camera??null,photos}
    for(const id of ids)this.run('UPDATE media SET published=1 WHERE id=?',id)
    this.run('INSERT INTO spots(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',item.id,JSON.stringify(row))

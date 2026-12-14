@@ -59,7 +59,7 @@ export function places(rows){
  return [...groups.values()]
 }
 const postInput=`<div class="post-input"><label>Instagram 貼文或 Reel<input name="post" maxlength="1024" placeholder="貼上 instagram.com/p/… 或 /reel/…" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-<small>請貼上自己的公開作品，將自動向 Instagram 載入預覽。</small><div class="preview"></div></div>`
+<small>貼上公開連結，自動預覽並查詢作者。</small><div class="preview"></div></div>`
 export function postMarkup(edit=false){
  return edit?postInput:`<section class="source"><div class="source-tabs"><button type="button" aria-pressed="true">上傳照片</button><button type="button" aria-pressed="false">IG 貼文</button></div>${postInput}</section>`
 }
@@ -113,7 +113,7 @@ export function setupSharing(form,library,initial={},edit=false){
   for(const b of suggestions.children)b.setAttribute('aria-pressed',chosen.includes(b.dataset.name))
   if(!suggestions.hidden)note.textContent=chosen.length
    ?'已選 '+chosen.length+' 位，可複選或再次點選取消。'+(chosen.length>1?'下方可更換主要署名。':'')
-   :'請選擇作者（可複選），第一位為主要署名。'
+   :'可複選，第一位為主要署名。'
  }
  function changed(){
   manual=true

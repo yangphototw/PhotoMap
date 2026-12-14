@@ -1,3 +1,4 @@
+import {validTime} from '../capture.js'
 import {handle,invalidIG,postUrl,invalidPost,coauthors} from '../instagram.js'
 import {config,preferences,photographer,identity} from './preferences.js'
 export {PrivateChoices} from './preferences.js'
@@ -37,7 +38,9 @@ export function record(input){
  const post=postUrl(input.post??'')
  check(post!==null,invalidPost)
  if(input.placeId!=null)check(typeof input.placeId==='string'&&idPattern.test(input.placeId),'景點編號錯誤')
- return {id,title,heading,...(input.collaborators===undefined?{}:{collaborators}),...(input.post===undefined?{}:{post}),...(input.placeId?{placeId:input.placeId}:{}),...(input.instagram===undefined?{}:{instagram}),note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
+ const times=input.shotTimes
+ if(times!==undefined)check(Array.isArray(times)&&times.length>0&&times.length<=8&&times.every(t=>t===''||validTime(t)),'拍攝時間無效')
+ return {id,title,heading,...(times?{shotTimes:times}:{}),...(input.collaborators===undefined?{}:{collaborators}),...(input.post===undefined?{}:{post}),...(input.placeId?{placeId:input.placeId}:{}),...(input.instagram===undefined?{}:{instagram}),note:cleanText(input.note||'',240),lat:+lat.toFixed(6),lng:+lng.toFixed(6),
   author:cleanText(input.author||'',24)||'匿名攝影師',camera:cleanCamera(input.camera),time:Date.now()}
 }
 // Accept a single baseline JPEG scan from canvas. Strip APP and comment segments.
@@ -95,6 +98,8 @@ export async function store(env,item,photos,{hash,editing,version,order,cameras}
  check(count>0&&count<=8,'每個景點最多 8 張照片')
  const indices=order??Array.from({length:count},(_,i)=>i)
  check(Array.isArray(indices)&&indices.length===count&&new Set(indices).size===count&&indices.every(i=>Number.isInteger(i)&&i>=0&&i<count),'照片順序無效')
+ if(item.shotTimes)check(item.shotTimes.length===count,'拍攝時間與照片數量不符')
+ else if(old?.shotTimes)item.shotTimes=indices.map(i=>old.shotTimes[i]||'')
  const added=photos.reduce((sum,p)=>sum+p.size,0)
  check(list.reduce((a,x)=>a+(x.photos?.length||1),0)+photos.length<=250&&list.reduce((a,x)=>a+x.size,0)+added<=300*MB,'照片庫已滿，請聯絡管理員',507)
  const treeEntries=[],album=[...prior]
