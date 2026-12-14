@@ -55,10 +55,10 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
   $('#revision').hidden=false
   $('#revision').textContent='已帶入草稿並保留新版照片。請確認文字、位置及排序。超過 8 張時，請先取消部分新增照片。'
  }
+ form.elements.namedItem('author').value=draft?(['我','匿名攝影師'].includes(fields.author)?'':fields.author):fields.alias||''
  const instagram=setupIG(form,fields.instagram||'',fields.collaborators)
  const sharing=setupSharing(form,library,fields,true)
  form.elements.namedItem('title').value=fields.title
- form.elements.namedItem('author').value=['我','匿名攝影師'].includes(fields.author)?'':fields.author
  form.elements.namedItem('note').value=fields.note||''
  function refresh(){
   $('#pointSummary').textContent=precise(point)+'　'+headingText(heading)

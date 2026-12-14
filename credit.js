@@ -1,8 +1,8 @@
-import {handle,invalidIG,coauthors} from './instagram.js'
+import {handle,invalidIG,coauthors,postUrl} from './instagram.js'
 import {profileKey,accounts,changeIG} from './preferences.js'
 import './credit.css'
 
-export const igField='<section class="ig-entry"><label class="ig-field">Instagram（選填）<input name="instagram" placeholder="@帳號或個人檔案網址" maxlength="512" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><small>填寫後會公開連結到你的 IG，並標示「未驗證」。</small></label><div class="ig-switch"></div><details class="ig-team"><summary>＋ 共同攝影師署名</summary><label>共同攝影師 IG<input name="collaborators" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@帳號一、@帳號二"></label><small>以逗號或空格分隔，最多 5 位。請先取得同意，署名會公開，不會授予編輯權限。</small></details></section>'
+export const igField='<section class="ig-entry"><label class="ig-field"><span class="ig-label">Instagram 署名（選填）</span><input name="instagram" placeholder="@帳號、個人檔案網址或多位作者" maxlength="512" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><small>填寫後會公開連結到你的 IG，並標示「未驗證」。</small></label><div class="ig-switch"></div><details class="ig-team"><summary>＋ 共同攝影師署名</summary><label>共同攝影師 IG<input name="collaborators" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@帳號一、@帳號二"></label><small>以逗號或空格分隔，最多 5 位。請先取得同意，署名會公開，不會授予編輯權限。</small></details><label class="ig-primary" hidden>主要署名<select name="primaryIG"></select><small>其餘帳號將列為共同攝影師，可在上方移除。</small></label></section>'
 
 export function setupIG(form,initial,team=[]){
  const {preferred}=accounts()
@@ -12,11 +12,33 @@ export function setupIG(form,initial,team=[]){
  const fresh=initial===undefined
  const picker=form.querySelector('.ig-switch')
  const extra=form.elements.namedItem('collaborators')
- const members=()=>coauthors(extra.value.split(/[\s,，、]+/).filter(Boolean),handle(input.value))
+ const selector=form.elements.namedItem('primaryIG')
+ const split=value=>value.trim().split(/(?:\s+(?:和|與|and|&)\s+|[\s,，、和與]+)/i).filter(Boolean)
+ const members=()=>coauthors(split(extra.value),handle(input.value))
  extra.value=team.map(name=>'@'+name).join('、')
  if(team.length)extra.closest('details').open=true
- const validate=()=>extra.setCustomValidity(members()?'':'請輸入有效的 IG 帳號，最多 5 位。')
+ let choose=false
+ const validate=()=>{
+  const others=members(),name=handle(input.value)
+  extra.setCustomValidity(others?'':'請輸入有效的 IG 帳號，最多 5 位。')
+  const names=[name,...(others||[])].filter(Boolean)
+  selector.parentElement.hidden=selector.disabled=names.length<2
+  if(selector.disabled)choose=false
+  selector.replaceChildren()
+  if(choose)selector.add(new Option('請選擇主要作者',''))
+  for(const n of names)selector.add(new Option('@'+n,n))
+  selector.required=!selector.disabled
+  selector.value=choose?'':name||names[0]||''
+  const post=form.elements.namedItem('post')
+  const hasPost=!!(post&&!post.disabled&&postUrl(post.value))
+  const alias=form.querySelector('[name=nickname],[name=author]')
+  input.required=hasPost&&!others?.length&&['','我','匿名攝影師'].includes(alias.value.trim())
+  form.querySelector('.ig-label').textContent=hasPost?'Instagram 署名':'Instagram 署名（選填）'
+  alias.placeholder=names.length?'自訂顯示名稱（留白使用 IG 署名）':'公開署名（選填）'
+ }
  extra.oninput=validate
+ form.querySelector('[name=nickname],[name=author]').addEventListener('input',validate)
+ form.addEventListener('postchange',validate)
  const input=form.elements.namedItem('instagram')
  if(initial===undefined){
   initial=preferred
@@ -63,14 +85,43 @@ export function setupIG(form,initial,team=[]){
   lastPreferred=current
   renderPicker()
  })
- input.oninput=()=>{manual=true;input.setCustomValidity(handle(input.value)===null?invalidIG:'');refresh()}
+ const setTeam=(primary,others)=>{
+  input.value='@'+primary
+  extra.value=others.map(n=>'@'+n).join('、')
+  extra.closest('details').open=!!others.length
+ }
+ selector.onchange=()=>{
+  const primary=selector.value
+  if(!primary)return
+  const others=[handle(input.value),...(members()||[])].filter(n=>n&&n!==primary)
+  setTeam(primary,others)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+ }
+ input.oninput=event=>{
+  manual=true;choose=false
+  if(handle(input.value)===null&&!event.isComposing&&event.data?.length!==1){
+   const values=split(input.value)
+   const first=handle(values[0])
+   const others=first&&values.length>1&&coauthors([...values.slice(1),...split(extra.value)],first)
+   if(others){setTeam(first,others);choose=!!others.length}
+  }
+  input.setCustomValidity(handle(input.value)===null?invalidIG:'')
+  refresh()
+ }
  input.addEventListener('ig-prefill',refresh)
  renderPicker()
+ input.onchange=()=>{
+  if(handle(input.value)===null)input.dispatchEvent(new Event('input',{bubbles:true}))
+ }
  input.onblur=()=>{
   const name=handle(input.value)
   if(name)input.value='@'+name
  }
- return ()=>({instagram:handle(input.value),collaborators:members()})
+ return ()=>{
+  const team=members()||[]
+  const instagram=handle(input.value)||team.shift()||''
+  return {instagram,collaborators:team}
+ }
 }
 export function rememberIG(name,key){
  if(key!==profileKey()||accounts().preferred.startsWith('@'))return
@@ -79,7 +130,10 @@ export function rememberIG(name,key){
 export function credit(spot){
  const name=handle(spot.instagram)
  const others=coauthors(spot.collaborators||[],name)||[]
- if(!name&&!others.length)return ''
+ if(!name&&!others.length){
+  const url=postUrl(spot.post)
+  return url&&spot.author==='Instagram 貼文'?'<section class="ig-credits"><a class="ig-credit" target="_blank" rel="noopener noreferrer" href="'+url+'">在 IG 查看作者 ↗</a></section>':''
+ }
  return '<section class="ig-credits">'+(name?link(name):'')+others.map(n=>link(n,true)).join('')+'</section>'
 }
 function link(name,collab=false){

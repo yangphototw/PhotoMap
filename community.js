@@ -22,6 +22,9 @@ const photoUrl=(fileId,drive=false)=>{
  return `https://raw.githubusercontent.com/${repo}/main/photos/${fileId}.jpg`
 }
 function spot(row){
+ const alias=['我','匿名攝影師'].includes(row.author)?'':row.author||''
+ const account=row.instagram||row.collaborators?.[0]
+ row={...row,alias,author:alias||(account?'@'+account:row.post?'Instagram 貼文':'匿名攝影師')}
  if(!id.test(row.id))throw Error('投稿編號錯誤')
  const pics=row.photos?.map(p=>photoUrl(p.id,p.drive))||[photoUrl(row.id)]
  if(!pics.length&&row.post)return {...row,community:true,embedOnly:true,img:'./ig-cover.svg',thumb:'./ig-cover.svg',pics:[],cameras:[]}

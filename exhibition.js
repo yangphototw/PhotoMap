@@ -118,8 +118,9 @@ export function setupSharing(form,library,initial={},edit=false){
    account.value=name&&!pinned?'@'+name:saved
    account.dispatchEvent(new Event('ig-prefill'))
    account.setCustomValidity('')
-   note.textContent=pinned?'已帶入預設帳號，可切換本篇署名。':name?'已從貼文網址帶入，請確認是你的帳號。':url?(saved?'網址未含帳號，已帶入上次的 IG，請確認。':'這個網址沒有帳號。可填入自己的 IG，之後會自動帶入。'):originalHint
+   note.textContent=pinned?'已帶入預設帳號，可切換本篇署名。':name?'已從貼文網址帶入，請確認是你的帳號。':url?(saved?'網址未含帳號，已帶入上次的 IG，請確認。':'請依預覽輸入作者帳號。可一次貼上「@作者一 和 @作者二」再選主要署名。'):originalHint
   }
+  form.dispatchEvent(new Event('postchange'))
   if(!edit){
    preview.replaceChildren()
    form.classList.toggle('ig-ready',!!url)
@@ -143,7 +144,7 @@ export function setupSharing(form,library,initial={},edit=false){
    section.hidden=input.disabled=!ig
    input.required=ig
    form.querySelector('#pick strong').textContent=ig?'另選封面照片（選填）':'選擇照片'
-   form.querySelector('#pick span').textContent=ig?'不另選時使用 IG 嵌入，地圖縮圖顯示 IG 圖示':'可拖曳至此，最多 6 張組圖'
+   form.querySelector('#pick span').textContent=ig?'未另選時，地圖會使用 IG 貼文預覽':'可拖曳至此，最多 6 張組圖'
    if(ig)input.focus()
    check()
   }

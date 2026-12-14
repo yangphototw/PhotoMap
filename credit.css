@@ -9,6 +9,9 @@
 #igList button:last-child{color:#a22}
 #igSettings small,.ig-team small{display:block;line-height:1.55;font-size:12px;color:#6f7077}
 .ig-entry{min-width:0}
+.ig-primary:not([hidden]){display:grid;gap:6px;margin-top:12px;font-size:14px;font-weight:600}
+.ig-primary select{width:100%;min-width:0;padding:12px;border:1px solid #0001;border-radius:12px;background:#f1f1f5;color:#1c1c1e;font:inherit;font-size:16px}
+.ig-primary small{font-size:12px;font-weight:400;color:#686871}
 .ig-switch{display:flex;gap:6px;flex-wrap:wrap}
 .ig-switch:not(:empty),.ig-team,.ig-team label{margin-top:9px}
 .ig-team label{display:grid;gap:5px;font-size:14px;font-weight:600}
