@@ -132,7 +132,7 @@ function detail(s,selected=0){
  if(s.embedOnly){
   const hero=$('.hero')
   hero.classList.add('ig-hero','preview')
-  displayPost(hero,s.post,true)
+  displayPost(hero,s)
  }
  $('.hero').dataset.spot=s.id
  $('.hero').dataset.version=s.version||0
@@ -197,7 +197,7 @@ function swipe(){
  }
  const left=all().filter(s=>!choices[s.id]),s=left[0]
  deck.innerHTML=`<div class="progress">還有 ${left.length}${nextPage?'+':''} 個景點 <button id="saved">♥ 想去 ${Object.values(choices).filter(value=>value===1).length}</button></div>
- ${s?`<div class="stack">${left[1]?`<div class="under"><img fetchpriority="low" src="${left[1].card||left[1].img}" alt=""><strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${timeLabel(s.shotTimes?.[0])}${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}<span class="byline">${byline(s)}</span>${credit(s)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
+ ${s?`<div class="stack">${left[1]?`<div class="under">${igTile(left[1])||`<img fetchpriority="low" src="${left[1].card||left[1].img}" alt="">`}<strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${timeLabel(s.shotTimes?.[0])}${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}<span class="byline">${byline(s)}</span>${credit(s)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
  <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
  $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
  $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();selectChoice(id,v);render()}
@@ -213,7 +213,7 @@ function swipe(){
  if(s.embedOnly){
   const stage=document.createElement('section')
   stage.className='ig-slide preview'
-  displayPost(stage,s.post,true)
+  displayPost(stage,s,true)
   card.querySelectorAll('img').forEach(img=>img.remove())
   card.prepend(stage)
  }

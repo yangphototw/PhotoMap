@@ -69,31 +69,67 @@ export function postMarkup(edit=false){
 export const sharingFields=`<div class="share-options"><label>所屬景點<select name="group"></select></label><small class="place-help">同景點可收錄多位作者的作品，各自保留機位和方向。</small>
 <label class="portfolio-choice"><input type="checkbox" name="inPortfolio">加入我的公開作品地圖</label>
 <small class="portfolio-help"></small></div>`
-export function displayPost(box,value,auto=false){
- const url=postUrl(value)
+// Keep the embed interactive in details. On swipe cards, gestures belong to the card.
+function previewData(url){
+ return fetch(endpoint+'/ig-authors?v=2&post='+encodeURIComponent(url),{
+  signal:AbortSignal.timeout(8500),credentials:'omit',referrerPolicy:'origin'
+ }).then(r=>r.ok?r.json():{})
+}
+const mediaSizes=new ResizeObserver(entries=>entries.forEach(({target})=>target.layout()))
+customElements.define('ig-photo',class extends HTMLElement{
+ connectedCallback(){mediaSizes.observe(this)}
+ disconnectedCallback(){mediaSizes.unobserve(this)}
+ layout(){
+  const frame=this.querySelector('iframe')
+  const w=this.clientWidth,h=this.clientHeight
+  if(!frame||!w||!h)return
+  const {top,height,focus,edge}=this.bounds
+  const scale=Math.max(w/(540-edge*2),h/height)
+  const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
+  const cx=clamp(focus?.x*1.5||270,w/scale/2+edge,540-edge-w/scale/2)
+  const cy=clamp(focus?54+(focus.y-54)*1.5:top+height/2,top+h/scale/2,top+height-h/scale/2)
+  frame.style.transform='translate('+(w/2-cx*scale)+'px,'+(h/2-cy*scale)+'px) scale('+scale+')'
+ }
+})
+export function displayPost(box,spot,swipe=false){
+ const url=postUrl(spot.post)
  box.replaceChildren()
  if(!url)return
- box.innerHTML='<div class="post-links"><button type="button">預覽 IG 系列</button><a target="_blank" rel="noopener noreferrer">在 IG 開啟 ↗</a></div>'
- box.querySelector('a').href=url
- const btn=box.querySelector('button')
- btn.onclick=()=>{
-  if(box.querySelector('iframe')){
-   box.querySelector('iframe').remove()
-   box.querySelector('small').remove()
-   btn.textContent='預覽 IG 系列'
-   return
-  }
-  btn.textContent='收起預覽'
-  const frame=document.createElement('iframe')
-  frame.title='Instagram 貼文'
-  frame.src=url+'embed/'
-  frame.referrerPolicy='no-referrer'
-  frame.allow='fullscreen'
-  const hint=document.createElement('small')
-  hint.textContent='若無法預覽，請在 Instagram 查看原文。'
-  box.append(frame,hint)
+ const media=document.createElement('ig-photo')
+ const link=document.createElement('a')
+ link.className='ig-original'
+ link.href=url
+ link.target='_blank'
+ link.rel='noopener noreferrer'
+ link.textContent='IG ↗'
+ link.setAttribute('aria-label','在 Instagram 查看原貼文')
+ const frame=document.createElement('iframe')
+ frame.title='Instagram 貼文'
+ frame.src=url+'embed/'
+ frame.referrerPolicy='no-referrer'
+ frame.allow='fullscreen'
+ frame.setAttribute('scrolling','no')
+ if(swipe)frame.tabIndex=-1
+ function fit(ratio){
+  // The public 540px-wide layout has a 54px header. Tall carousels
+  // letterbox the first slide; keep the bottom call-to-action outside the crop.
+  const known=Number.isFinite(ratio)&&ratio>=.48&&ratio<=2
+  const inset=known&&ratio>1.25&&ratio<1.5?(1.5-ratio)*270:0
+  // In swipe mode the viewer cannot use the embedded carousel controls.
+  const height=known?540*ratio-inset-5-(swipe?28:0):270
+  const fallbackY=spot.igFocus?.y||(url.includes('/reel/')?260:166)
+  const top=known?56+inset:54+(fallbackY-54)*1.5-height/2
+  media.bounds={top,height,edge:swipe?38:1,focus:swipe?spot.igFocus:null}
+  if(!swipe)media.style.aspectRatio='538 / '+height
+  media.layout()
  }
- if(auto)btn.click()
+ fit()
+ media.append(frame,link)
+ box.append(media)
+ media.layout()
+ previewData(url).then(({ratio})=>{
+  if(media.isConnected)fit(ratio)
+ }).catch(()=>{})
 }
 function setupCrop(panel,initial){
  panel.classList.add('ig-crop')
@@ -188,8 +224,8 @@ export function setupSharing(form,library,initial={},edit=false){
    if(!endpoint)await connect()
    if(version!==revision||!form.isConnected||!form.closest('dialog')?.open)return
    if(!endpoint)throw Error('offline')
-   const res=await fetch(endpoint+'/ig-authors?post='+encodeURIComponent(url),{signal:AbortSignal.timeout(8500),credentials:'omit',referrerPolicy:'origin'})
-   if(res.ok)names=[...new Set((await res.json()).authors.map(handle).filter(Boolean))].slice(0,6)
+   const {authors=[]}=await previewData(url)
+   names=[...new Set(authors.map(handle).filter(Boolean))].slice(0,6)
   }catch{}
   if(version!==revision||!form.isConnected||!form.closest('dialog')?.open)return
   if(!names.length){
@@ -334,7 +370,7 @@ function pages(container,params,receive){
 export function related(box,s,open,join,portfolio){
  if(!s.community)return
  box.innerHTML=`<div class="preview"></div><div class="works-header"><strong>同景點作品</strong><button type="button">＋ 我也拍過</button></div><div class="work-grid"></div>`
- if(!s.embedOnly)displayPost(box.querySelector('.preview'),s.post,true)
+ if(!s.embedOnly)displayPost(box.querySelector('.preview'),s)
  box.querySelector('.works-header button').onclick=()=>join(s)
  if(s.photographer){
   const link=document.createElement('button')

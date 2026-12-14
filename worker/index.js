@@ -122,16 +122,22 @@ export async function store(env,item,photos,{hash,editing,version,order,cameras}
  await git('/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
  return row
 }
-// Accept only profile links in the public embed header. Never return the HTML.
-async function igAuthors(url){
+// Only expose public profile handles and the layout ratio, never media URLs or HTML.
+async function igPreview(url){
  const res=await fetch(url+'embed/',{redirect:'manual',signal:AbortSignal.timeout(6500)})
- if(res.status!==200||!res.headers.get('content-type')?.includes('text/html'))return []
+ if(res.status!==200||!res.headers.get('content-type')?.includes('text/html'))return {authors:[]}
+ let ratio=null
  const names=new Set(),avatars=new Set()
  const collect=set=>({element(el){
   const name=handle(el.getAttribute('href')||'')
   if(name&&set.size<6)set.add(name)
  }})
  const stream=new HTMLRewriter()
+  .on('.Content.EmbedFrame',{element(el){
+   const percent=el.getAttribute('style')?.match(/padding-bottom\s*:\s*([\d.]+)%/i)
+   const value=Number(percent?.[1])/100
+   if(value>=0.48&&value<=2)ratio=value
+  }})
   .on('.HeaderText a.CollabUsername, .HeaderText a.Username, a.Username, a.CollabUsername',collect(names))
   .on('a.CollabAvatar, a.Avatar, .Header a[data-log-event="profileClick"]',collect(avatars))
   .transform(res).body
@@ -140,7 +146,7 @@ async function igAuthors(url){
   bytes+=chunk.byteLength
   if(bytes>1024*1024)break
  }
- return [...new Set([...names,...avatars])].slice(0,6)
+ return {authors:[...new Set([...names,...avatars])].slice(0,6),ratio}
 }
 export default {
  async fetch(req,env,ctx){
@@ -154,12 +160,12 @@ export default {
     check(req.headers.get('origin')===site,'來源不符',403)
     const url=postUrl(new URL(req.url).searchParams.get('post'))
     check(url,'貼文網址無效')
-    const key=new Request(new URL('/ig-authors?post='+encodeURIComponent(url),req.url))
+    const key=new Request(new URL('/ig-authors?v=2&post='+encodeURIComponent(url),req.url))
     const hit=await caches.default.match(key)
     if(hit)return hit
     check((await env.LOGINS.limit({key:'ig:'+(req.headers.get('CF-Connecting-IP')||'unknown')})).success,'請稍後再試',429)
-    const authors=await igAuthors(url).catch(()=>[])
-    const result=Response.json({authors},{headers:{...headers,'Cache-Control':'public,max-age='+(authors.length?900:30)}})
+    const preview=await igPreview(url).catch(()=>({authors:[]}))
+    const result=Response.json(preview,{headers:{...headers,'Cache-Control':'public,max-age='+(preview.authors.length?900:30)}})
     ctx.waitUntil(caches.default.put(key,result.clone()).catch(()=>{}))
     return result
    }
