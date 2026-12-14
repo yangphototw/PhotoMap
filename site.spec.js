@@ -8,6 +8,7 @@ async function onlineLibrary(page){
  await page.route('**/uploads.json',r=>r.fulfill({json:{url}}))
  await page.route(url+'/health',r=>r.fulfill({headers,json:{ready:true}}))
  await page.route(url+'/spots**',r=>r.fulfill({headers,json:item?[item]:[]}))
+ await page.route(url+'/ig-authors**',r=>r.fulfill({headers,json:{authors:[]}}))
  await page.route('https://raw.githubusercontent.com/**',r=>r.fulfill({body:images.get(r.request().url().split('/').pop().slice(0,-4)),contentType:'image/jpeg'}))
  await page.route(url+'/upload',async r=>{
   const req=r.request()
@@ -447,6 +448,36 @@ test('IG link as cover, URL account, manual overrides and adding a photo later',
  expect(errors).toEqual([])
 })
 
+test('IG embed authors auto-fill, selection and slow-response isolation',async({page})=>{
+ await onlineLibrary(page)
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
+ await page.route('https://www.instagram.com/**',r=>r.fulfill({body:'preview'}))
+ const multi=['monto.1107','yang._.photo']
+ await page.route('**/ig-authors?*',async r=>{
+  const post=new URL(r.request().url()).searchParams.get('post')
+  if(post.includes('Delayed'))await new Promise(resolve=>setTimeout(resolve,900))
+  await r.fulfill({headers:{'Access-Control-Allow-Origin':testUrl},json:{authors:post.includes('Dg7ceHyGGq3')?multi:post.includes('Delayed')?['late']:['solo.test']}})
+ })
+ await page.goto('/')
+ await page.click('#add')
+ await page.click('.source-tabs button:last-child')
+ const post=page.locator('[name=post]'),account=page.locator('[name=instagram]')
+ await post.fill('https://www.instagram.com/p/Dg7ceHyGGq3/')
+ await expect(page.locator('.post-authors button')).toHaveCount(2)
+ await expect(account).toHaveValue('')
+ await page.click('.post-authors button:last-child')
+ await expect(account).toHaveValue('@yang._.photo')
+ await post.fill('https://www.instagram.com/p/Delayed/')
+ await page.waitForTimeout(500)
+ await post.fill('https://www.instagram.com/reel/Solo123/')
+ await expect(account).toHaveValue('@solo.test')
+ await page.waitForTimeout(700)
+ await expect(account).toHaveValue('@solo.test')
+ await post.fill('https://www.instagram.com/p/Dg7ceHyGGq3/')
+ await account.fill('@manual')
+ await expect(page.locator('.post-authors button')).toHaveCount(2)
+ await expect(account).toHaveValue('@manual')
+})
 test('IG byline, paste multiple handles and switch primary after publication',async({page})=>{
  await onlineLibrary(page)
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
@@ -975,6 +1006,7 @@ test('sync between browsers, offline retry, logout and isolation',async({browser
    if(r.request().method()==='OPTIONS')return r.fulfill({headers,status:204})
    if(path==='/health')return r.fulfill({headers,json:{ready:true,clientId:'123-test.apps.googleusercontent.com'}})
    if(path==='/spots')return r.fulfill({headers,json:[]})
+   if(path==='/ig-authors')return r.fulfill({headers,json:{authors:[]}})
    if(path==='/login'){
     await send({kind:'login',proof:key,key})
     return r.fulfill({headers,json:{session:'same.'+key}})

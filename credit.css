@@ -18,6 +18,8 @@
 .ig-team input{width:100%;min-width:0}
 .ig-credits{display:flex;flex-wrap:wrap;gap:0 12px;min-width:0;max-width:100%}
 article .ig-credits,#card .ig-credits{max-height:75px;overflow-y:auto;scrollbar-width:thin}
+.post-authors[hidden]{display:none}
+.post-authors button{font-size:15px;padding:11px 14px;background:#eaf3ff;color:#165da8}
 .ig-switch .manage-ig{color:#165da8;background:#eff4fb}
 #igSettings form input{width:100%}
 article .ig-credit,#card .ig-credit{flex:none}

@@ -115,6 +115,26 @@ export async function store(env,item,photos,{hash,editing,version,order,cameras}
  await git('/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
  return row
 }
+// Accept only profile links in the public embed header. Never return the HTML.
+async function igAuthors(url){
+ const res=await fetch(url+'embed/',{redirect:'manual',signal:AbortSignal.timeout(6500)})
+ if(res.status!==200||!res.headers.get('content-type')?.includes('text/html'))return []
+ const names=new Set(),avatars=new Set()
+ const collect=set=>({element(el){
+  const name=handle(el.getAttribute('href')||'')
+  if(name&&set.size<6)set.add(name)
+ }})
+ const stream=new HTMLRewriter()
+  .on('.HeaderText a.CollabUsername, .HeaderText a.Username, a.Username, a.CollabUsername',collect(names))
+  .on('a.CollabAvatar, a.Avatar, .Header a[data-log-event="profileClick"]',collect(avatars))
+  .transform(res).body
+ let bytes=0
+ for await(const chunk of stream){
+  bytes+=chunk.byteLength
+  if(bytes>1024*1024)break
+ }
+ return [...new Set([...names,...avatars])].slice(0,6)
+}
 export default {
  async fetch(req,env,ctx){
   const headers={'Access-Control-Allow-Origin':site,'Access-Control-Allow-Methods':'GET,POST,OPTIONS',
@@ -123,6 +143,19 @@ export default {
   try{
    const path=new URL(req.url).pathname
    const library=env.LIBRARY?.get(env.LIBRARY.idFromName('public-v1'))
+   if(path==='/ig-authors'&&req.method==='GET'){
+    check(req.headers.get('origin')===site,'來源不符',403)
+    const url=postUrl(new URL(req.url).searchParams.get('post'))
+    check(url,'貼文網址無效')
+    const key=new Request(new URL('/ig-authors?post='+encodeURIComponent(url),req.url))
+    const hit=await caches.default.match(key)
+    if(hit)return hit
+    check((await env.LOGINS.limit({key:'ig:'+(req.headers.get('CF-Connecting-IP')||'unknown')})).success,'請稍後再試',429)
+    const authors=await igAuthors(url).catch(()=>[])
+    const result=Response.json({authors},{headers:{...headers,'Cache-Control':'public,max-age='+(authors.length?900:30)}})
+    ctx.waitUntil(caches.default.put(key,result.clone()).catch(()=>{}))
+    return result
+   }
    if(path==='/health')return reply({ready:library?!!env.DRIVE_OWNER:!!env.PHOTOS_TOKEN,clientId:config(env),storage:library?'drive':'github',queue:!!library})
    if(library&&['/report','/admin'].includes(path)){
     check(req.headers.get('origin')===site,'來源不符',403)

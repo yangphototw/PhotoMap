@@ -1,9 +1,9 @@
 import L from 'leaflet'
 import {MarkerClusterGroup} from 'leaflet.markercluster'
-import {postUrl,postHandle,invalidPost} from './instagram.js'
+import {postUrl,postHandle,invalidPost,handle} from './instagram.js'
 import {credit} from './credit.js'
 import {sessionToken,myPortfolio} from './preferences.js'
-import {recent} from './community.js'
+import {recent,endpoint} from './community.js'
 import {base} from './themes.js'
 import './exhibition.css'
 
@@ -100,14 +100,66 @@ export function setupSharing(form,library,initial={},edit=false){
  const note=account.nextElementSibling
  const originalHint=note.textContent
  const postHelp=section.querySelector('small'),hint=postHelp.textContent
- let manual=false,timer
- account.addEventListener('input',()=>{manual=true;note.textContent=originalHint})
+ const suggestions=document.createElement('div')
+ suggestions.className='ig-switch post-authors'
+ suggestions.hidden=true
+ suggestions.setAttribute('role','group')
+ suggestions.setAttribute('aria-label','貼文作者')
+ account.closest('label').after(suggestions)
+ let manual=false,timer,lookup,revision=0,selected=false
+ function highlight(){
+  for(const b of suggestions.children)b.setAttribute('aria-pressed',handle(account.value)===b.dataset.name)
+ }
+ account.addEventListener('input',()=>{manual=true;selected=false;note.textContent=originalHint;highlight()})
+ form.elements.namedItem('collaborators').addEventListener('input',()=>{manual=true;selected=false})
+ async function authors(url,version){
+  if(!form.isConnected||!form.closest('dialog')?.open||version!==revision)return
+  let names=[]
+  try{
+   const res=await fetch(endpoint+'/ig-authors?post='+encodeURIComponent(url),{signal:AbortSignal.timeout(8500),credentials:'omit',referrerPolicy:'origin'})
+   if(res.ok)names=[...new Set((await res.json()).authors.map(handle).filter(Boolean))].slice(0,6)
+  }catch{}
+  if(version!==revision||!form.isConnected||!form.closest('dialog')?.open)return
+  if(!names.length){
+   if(!manual&&!account.value)note.textContent='未能讀取公開作者，請依下方預覽填入帳號。'
+   return
+  }
+  const preserve=manual||account.dataset.fixed==='yes'||(edit&&!!saved)
+  if(!preserve){
+   account.value=names.length===1?'@'+names[0]:''
+   account.setCustomValidity('')
+   account.dispatchEvent(new Event('ig-prefill'))
+  }
+  if(names.length===1&&!preserve){
+   note.textContent='已從公開貼文帶入作者，請確認署名。'
+   return
+  }
+  if(!manual)note.textContent=account.value?'已保留目前署名。點選下方貼文作者即可切換。':'請選擇這篇作品的署名。其他作者可另加為共同攝影師。'
+  for(const n of names){
+   const b=document.createElement('button')
+   b.type='button';b.dataset.name=n;b.textContent='@'+n
+   b.onclick=()=>{
+    account.value='@'+n
+    account.dispatchEvent(new Event('input',{bubbles:true}))
+    selected=true
+    note.textContent='已選擇署名，可點選其他作者切換。'
+   }
+   suggestions.append(b)
+  }
+  suggestions.hidden=false
+  highlight()
+ }
  if(!edit){
   form.querySelector('#pick').before(preview)
   preview.classList.add('ig-stage')
  }
  const check=()=>{
   clearTimeout(timer)
+  clearTimeout(lookup)
+  const version=++revision
+  suggestions.replaceChildren()
+  suggestions.hidden=true
+  if(selected){selected=false;manual=false}
   const url=input.disabled?'':postUrl(input.value)
   input.setCustomValidity(url===null?invalidPost:'')
   postHelp.textContent=url===null?invalidPost:hint
@@ -119,6 +171,10 @@ export function setupSharing(form,library,initial={},edit=false){
    account.dispatchEvent(new Event('ig-prefill'))
    account.setCustomValidity('')
    note.textContent=pinned?'已帶入預設帳號，可切換本篇署名。':name?'已從貼文網址帶入，請確認是你的帳號。':url?(saved?'網址未含帳號，已帶入上次的 IG，請確認。':'請依預覽輸入作者帳號。可一次貼上「@作者一 和 @作者二」再選主要署名。'):originalHint
+  }
+  if(url&&endpoint){
+   if(!manual&&!account.value)note.textContent='正在讀取公開貼文的作者…'
+   lookup=setTimeout(()=>authors(url,version),350)
   }
   form.dispatchEvent(new Event('postchange'))
   if(!edit){
