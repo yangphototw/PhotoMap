@@ -32,6 +32,7 @@ const observe=new IntersectionObserver(entries=>{
   },isIntersecting?220:1200)
  }
 })
+const tileScale=(url,w,h)=>Math.max(w/258,h/(url.includes('/reel/')?316:180))
 const sizes=new ResizeObserver(entries=>entries.forEach(({target})=>target.resize()))
 customElements.define('ig-tile',class extends HTMLElement{
  connectedCallback(){observe.observe(this);sizes.observe(this)}
@@ -43,7 +44,7 @@ customElements.define('ig-tile',class extends HTMLElement{
   // leaving room for the profile bar, scrollbar and carousel controls.
   const reel=this.dataset.post.includes('/reel/')
   const w=this.clientWidth,h=this.clientHeight
-  const scale=Math.max(w/258,h/(reel?316:180))
+  const scale=tileScale(this.dataset.post,w,h)
   const x=w/2-(Number(this.dataset.x)||173)*scale,y=h/2-(Number(this.dataset.y)||(reel?260:166))*scale
   frame.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')'
  }
@@ -94,52 +95,48 @@ export function displayPost(box,value,auto=false){
  }
  if(auto)btn.click()
 }
-function setupCrop(preview,initial){
- const panel=document.createElement('details')
- panel.className='ig-crop'
- panel.innerHTML='<summary>調整縮圖</summary><div class="crop-body"><div class="crop-window" tabindex="0" role="group" aria-label="拖曳照片或用方向鍵調整縮圖"></div><div class="crop-controls"><small>拖曳照片，或用滑桿往下取景</small><input type="range" aria-label="上下取景" max="540"><button type="button">重設</button></div></div>'
- preview.before(panel)
- const box=panel.querySelector('.crop-window'),slider=panel.querySelector('input')
+function setupCrop(panel,initial){
+ panel.classList.add('ig-crop')
+ panel.innerHTML='<div class="crop-window" tabindex="0" role="group" aria-label="上下拖曳照片或用上下鍵調整縮圖"></div><div class="crop-caption"><span>上下拖曳照片調整縮圖</span><button type="button">重設</button><a target="_blank" rel="noopener noreferrer">在 IG 開啟 ↗</a></div>'
+ const box=panel.firstElementChild
  let url='',focus,drag
- const defaults=()=>({x:173,y:url.includes('/reel/')?260:166})
- function move(x,y){
-  focus={x:Math.max(130,Math.min(212,Math.round(x))),y:Math.max(+slider.min,Math.min(540,Math.round(y)))}
-  slider.value=focus.y
+ const center=()=>url.includes('/reel/')?260:166
+ function move(y,x=focus.x){
+  const min=url.includes('/reel/')?218:146
+  focus={x,y:Math.max(min,Math.min(540,Math.round(y)))}
   const tile=box.firstElementChild
-  if(tile){tile.dataset.x=focus.x;tile.dataset.y=focus.y;tile.resize()}
+  if(tile){tile.dataset.x=x;tile.dataset.y=focus.y;tile.resize()}
  }
- function draw(){
-  box.innerHTML=panel.open&&url?igTile({embedOnly:true,post:url,igFocus:focus}):''
- }
- panel.ontoggle=draw
- slider.oninput=()=>move(focus.x,+slider.value)
- panel.querySelector('button').onclick=()=>move(defaults().x,defaults().y)
+ panel.querySelector('button').onclick=()=>move(center(),173)
  box.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0)return
+  if(!e.isPrimary||e.button!==0||!box.querySelector('iframe'))return
   box.setPointerCapture(e.pointerId)
-  const scale=Math.max(box.clientWidth/258,box.clientHeight/(url.includes('/reel/')?316:180))
-  drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:focus,scale}
+  drag={id:e.pointerId,start:e.clientY,y:focus.y,scale:tileScale(url,box.clientWidth,box.clientHeight)}
  }
  box.onpointermove=e=>{
-  if(drag?.id===e.pointerId)move(drag.start.x-(e.clientX-drag.x)/drag.scale,drag.start.y-(e.clientY-drag.y)/drag.scale)
+  if(drag?.id===e.pointerId)move(drag.y-(e.clientY-drag.start)/drag.scale)
  }
  box.onlostpointercapture=()=>{drag=null}
  box.onkeydown=e=>{
-  const delta={ArrowLeft:[-5,0],ArrowRight:[5,0],ArrowUp:[0,-5],ArrowDown:[0,5]}[e.key]
-  if(delta){e.preventDefault();move(focus.x+delta[0],focus.y+delta[1])}
+  if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+   e.preventDefault()
+   move(focus.y+(e.key==='ArrowUp'?-5:5))
+  }
  }
  return {
   change(next){
    panel.hidden=!next
-   if(!next){panel.open=false;return}
-   if(next===url)return
-   url=next
-   slider.min=url.includes('/reel/')?218:146
-   const start=url===initial.post&&initial.igFocus||defaults()
-   move(start.x,start.y)
-   draw()
+   drag=null
+   if(!next){box.replaceChildren();return}
+   if(next!==url){
+    url=next
+    focus=url===initial.post&&initial.igFocus||{x:173,y:center()}
+    panel.querySelector('a').href=url
+    box.replaceChildren()
+   }
+   if(!box.firstChild)box.innerHTML=igTile({embedOnly:true,post:url,igFocus:focus})
   },
-  value:()=>panel.hidden||!focus||(focus.x===173&&focus.y===defaults().y)?null:focus
+  value:()=>panel.hidden||!focus||(focus.x===173&&focus.y===center())?null:focus
  }
 }
 export function setupSharing(form,library,initial={},edit=false){
@@ -157,7 +154,7 @@ export function setupSharing(form,library,initial={},edit=false){
  suggestions.setAttribute('aria-label','貼文作者')
  account.closest('label').after(suggestions)
  const extra=form.elements.namedItem('collaborators')
- let manual=false,timer,lookup,revision=0,beforeSelection
+ let manual=false,lookup,revision=0,beforeSelection
  function highlight(){
   const chosen=selectedAuthors(form)||[]
   for(const b of suggestions.children)b.setAttribute('aria-pressed',chosen.includes(b.dataset.name))
@@ -220,11 +217,9 @@ export function setupSharing(form,library,initial={},edit=false){
  }
  if(!edit){
   form.querySelector('#pick').before(preview)
-  preview.classList.add('ig-stage')
  }
  const crop=setupCrop(preview,initial)
  const check=()=>{
-  clearTimeout(timer)
   clearTimeout(lookup)
   const version=++revision
   suggestions.replaceChildren()
@@ -256,13 +251,9 @@ export function setupSharing(form,library,initial={},edit=false){
   }
   form.dispatchEvent(new Event('postchange'))
   if(!edit){
-   preview.replaceChildren()
    form.classList.toggle('ig-ready',!!url)
-   if(url)timer=setTimeout(()=>{
-    if(form.isConnected&&form.closest('dialog').open)displayPost(preview,url,true)
-   },250)
    form.dispatchEvent(new Event('coverchange'))
-  }else displayPost(preview,url,!!url&&!initial.pics?.length)
+  }
  }
  input.value=initial.post||''
  input.oninput=check

@@ -1,15 +1,12 @@
-.ig-crop{margin:0 0 10px;min-width:0}
-.studio:has(#pick[hidden]) .ig-crop,#album.has-cover .ig-crop{display:none}
-.ig-crop summary{cursor:pointer;font-size:14px;font-weight:600;color:#165da8;padding:9px 0}
-.crop-body{display:flex;align-items:center;gap:14px;padding:12px;border-radius:16px;background:#fff;box-shadow:0 0 0 1px #0001}
-.crop-window{width:46%;max-width:185px;aspect-ratio:1;position:relative;cursor:grab;touch-action:none;user-select:none;overflow:hidden;border-radius:13px}
+.ig-crop{width:min(100%,380px);align-self:center;margin:0 auto;min-width:0}
+.studio:has(#pick[hidden]) .ig-crop,#album.has-cover .ig-crop,.albumActions[hidden]{display:none}
+.crop-window{width:100%;aspect-ratio:1;position:relative;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;border-radius:16px;background:#e8e8ec}
 .crop-window:active{cursor:grabbing}
+.crop-window:focus-visible{outline:3px solid #007aff66;outline-offset:2px}
 .crop-window ig-tile{width:100%;height:100%}
-.crop-controls{flex:1;min-width:0}
-.crop-controls small{display:block;font-size:13px;line-height:1.5}
-#modal .crop-controls input{width:100%;padding:0;accent-color:#222}
-.crop-controls button{background:#efeff2;padding:7px 14px;font-size:13px}
-.ig-stage:empty,.albumActions[hidden]{display:none}
+.crop-caption{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:#63636b}
+.crop-caption span{margin-right:auto}
+.crop-caption button,.crop-caption a{color:#165da8;font-size:13px;padding:10px 4px}
 .post-input small.bad-link{color:#af3028}
 .source .ig-field{display:grid;gap:4px;margin-top:12px;font-size:14px;font-weight:600}
 .ig-ready .studio{justify-content:flex-start}
@@ -17,8 +14,6 @@
 .ig-ready #pick svg{display:none}
 .ig-ready #pick strong{font-size:15px}
 .ig-ready #pick span{font-size:12px;white-space:normal}
-.ig-ready .studio:has(#pick[hidden]) .ig-stage{display:none}
-.ig-stage .post-links{margin-top:0}
 #modal .hero.ig-hero{display:block;height:auto;aspect-ratio:auto;background:#f5f5f7;padding:14px 14px 12px}
 #modal .ig-hero .post-links button{position:static}
 #modal .ig-hero .post-links{margin:0 42px 10px 0}
