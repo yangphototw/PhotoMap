@@ -83,7 +83,7 @@ function render(){
  $('#filters').innerHTML=['全部','想去','略過','我的上傳'].map((n,i)=>`<button class="${i===filter?'active':''}">${i===1?icon('heart'):''}${n}</button>`).join('')
  $('#filters').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{filter=i;query.value='';render();fit();scheduleMap()})
  $('#summary').innerHTML=`<strong>攝影景點</strong><small>${items.length} 個地點${nextPage?" · 尚有更多":""}</small>`
- $('#list').innerHTML=items.map((s,i)=>`<article>${igTile(s)||`<img loading="lazy" decoding="async" src="${s.thumb||s.img}" alt="">`}<div class="spot-text"><button class="info"><strong>${safe(s.title)}${groups[i].length>1?' · '+groups[i].length+' 組作品':''}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small>${byline(s)?'<small>'+byline(s)+'</small>':''}</button>${credit(s)}</div><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
+ $('#list').innerHTML=items.map((s,i)=>`<article>${igTile(s)||`<img loading="lazy" decoding="async" src="${s.thumb||s.img}" alt="">`}<div class="spot-text"><button class="info"><strong>${safe(s.title)}${groups[i].length>1?' · '+groups[i].length+' 組作品':''}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small>${byline(s)?'<small>'+byline(s)+'</small>':''}</button>${credit(s,true)}</div><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
  pins.clearLayers()
  const markers=items.map((s,i)=>{
   const row=$('#list').children[i]

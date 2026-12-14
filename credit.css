@@ -17,7 +17,7 @@
 .ig-team label{display:grid;gap:5px;font-size:14px;font-weight:600}
 .ig-team input{width:100%;min-width:0}
 .ig-credits{display:flex;flex-wrap:wrap;gap:0 12px;min-width:0;max-width:100%}
-article .ig-credits,#card .ig-credits{max-height:75px;overflow-y:auto;scrollbar-width:thin}
+#card .ig-credits{max-height:75px;overflow-y:auto;scrollbar-width:thin}
 .post-authors button[aria-pressed=true]::before{content:'✓';margin-right:6px}
 .post-authors[hidden]{display:none}
 .post-authors button{font-size:15px;padding:11px 14px;background:#eaf3ff;color:#165da8}
@@ -30,12 +30,17 @@ article .ig-credit,#card .ig-credit{flex:none}
 .ig-field input{width:100%;min-width:0}
 .ig-credit{display:flex;align-items:center;gap:6px;max-width:100%;width:fit-content;color:#1765ad;font-size:14px;line-height:1.3;font-weight:600;min-height:32px;text-decoration:none;overflow:hidden}
 .ig-credit span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ig-credit em{font-style:normal;font-weight:400;font-size:11px;color:#686871;flex:none}
 .ig-credit:hover span{text-decoration:underline}
 .ig-credit svg,#card div .ig-credit svg{width:16px;height:16px;flex:none;margin:0}
 article .spot-text{min-width:0;flex:1}
-article .spot-text .info{width:100%}
-article .ig-credit{font-size:13px;gap:4px}
+article .spot-text .info{width:100%;grid-template-columns:minmax(0,1fr);gap:3px}
+article .info small{line-height:20px;font-variant-numeric:tabular-nums}
+article .info svg{width:15px;height:15px;margin-right:6px;vertical-align:-3px}
+article .ig-credits{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin-top:2px}
+article .ig-credit{padding:0;gap:6px;min-height:24px;font-size:13px;font-weight:500;border-radius:4px;justify-content:flex-start}
+article .ig-credit svg{width:15px;height:15px}
+article .ig-credit span{white-space:normal;overflow-wrap:anywhere;text-align:left}
+article .ig-credit:hover{background:none}
 #card .ig-credit{margin:4px 0 -6px}
 #card>div{min-width:0}
 #modal .ig-credit{margin:3px 0}

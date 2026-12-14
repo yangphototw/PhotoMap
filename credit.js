@@ -2,7 +2,7 @@ import {handle,invalidIG,coauthors,postUrl} from './instagram.js'
 import {profileKey,accounts,changeIG} from './preferences.js'
 import './credit.css'
 
-export const igField='<section class="ig-entry"><label class="ig-field"><span class="ig-label">Instagram 署名（選填）</span><input name="instagram" placeholder="@帳號、個人檔案網址或多位作者" maxlength="512" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><small>填寫後會公開連結到你的 IG，並標示「未驗證」。</small></label><div class="ig-switch"></div><details class="ig-team"><summary>＋ 共同攝影師署名</summary><label>共同攝影師 IG<input name="collaborators" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@帳號一、@帳號二"></label><small>以逗號或空格分隔，最多 5 位。請先取得同意，署名會公開，不會授予編輯權限。</small></details><label class="ig-primary" hidden>主要署名<select name="primaryIG"></select><small>其餘帳號將列為共同攝影師，可在上方移除。</small></label></section>'
+export const igField='<section class="ig-entry"><label class="ig-field"><span class="ig-label">Instagram 署名（選填）</span><input name="instagram" placeholder="@帳號、個人檔案網址或多位作者" maxlength="512" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><small>填寫後會公開連結到你的 IG。</small></label><div class="ig-switch"></div><details class="ig-team"><summary>＋ 共同攝影師署名</summary><label>共同攝影師 IG<input name="collaborators" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@帳號一、@帳號二"></label><small>以逗號或空格分隔，最多 5 位。請先取得同意，署名會公開，不會授予編輯權限。</small></details><label class="ig-primary" hidden>主要署名<select name="primaryIG"></select><small>其餘帳號將列為共同攝影師，可在上方移除。</small></label></section>'
 
 const split=value=>value.trim().split(/(?:\s+(?:和|與|and|&)\s+|[\s,，、和與]+)/i).filter(Boolean)
 export function selectedAuthors(form){
@@ -52,7 +52,6 @@ export function setupIG(form,initial,team=[]){
  if(initial===undefined){
   initial=preferred
   input.dataset.fixed=preferred.startsWith('@')?'yes':''
-  input.nextElementSibling.textContent='公開顯示 IG 連結，標示為未驗證。'
  }
  const name=handle(initial)
  input.value=name?'@'+name:''
@@ -136,15 +135,15 @@ export function rememberIG(name,key){
  if(key!==profileKey()||accounts().preferred.startsWith('@'))return
  if(accounts().preferred!==(name||''))changeIG({'*':name||''})
 }
-export function credit(spot){
+export function credit(spot,compact=false){
  const name=handle(spot.instagram)
  const others=coauthors(spot.collaborators||[],name)||[]
  if(!name&&!others.length){
   const url=postUrl(spot.post)
   return url&&spot.author==='Instagram 貼文'?'<section class="ig-credits"><a class="ig-credit" target="_blank" rel="noopener noreferrer" href="'+url+'">在 IG 查看作者 ↗</a></section>':''
  }
- return '<section class="ig-credits">'+(name?link(name):'')+others.map(n=>link(n,true)).join('')+'</section>'
+ return '<section class="ig-credits">'+(name?link(name):'')+others.map(n=>link(n,true,compact)).join('')+'</section>'
 }
-function link(name,collab=false){
- return `<a class="ig-credit" href="https://www.instagram.com/${name}/" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="前往 Instagram @${name}（未驗證）"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="5"/><circle cx="10" cy="10" r="3.6"/><circle cx="15" cy="5.2" r=".45"/></svg><span>${collab?'共同攝影 · ':''}@${name}</span><em>未驗證</em></a>`
+function link(name,collab=false,compact=false){
+ return `<a class="ig-credit" href="https://www.instagram.com/${name}/" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="${collab?'共同攝影師，':''}前往 Instagram @${name}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="5"/><circle cx="10" cy="10" r="3.6"/><circle cx="15" cy="5.2" r=".45"/></svg><span>${collab&&!compact?'共同攝影 · ':''}@${name}</span></a>`
 }

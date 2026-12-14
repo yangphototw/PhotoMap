@@ -26,12 +26,13 @@ aside{width:clamp(372px,30vw,420px);padding:23px 21px 0;box-shadow:2px 0 18px #0
 small{color:#73737a}
 #list{margin:6px -10px 0;padding:0 10px;scrollbar-width:none;overscroll-behavior:contain}
 article{gap:14px;padding:14px 0;transition:background .18s}
-article img{width:33%;height:94px;border-radius:16px;transition:transform .32s;box-shadow:0 0 0 1px #00000008}
+article img{width:94px;flex:none;height:94px;border-radius:16px;transition:transform .32s;box-shadow:0 0 0 1px #00000008}
 article:hover img{transform:scale(1.025)}
 .info strong{font-size:16px;letter-spacing:-.2px}
 .info small{color:#77777d}
 .info svg{stroke-width:1.65}
-.like{padding:9px 4px 9px 9px;color:#a4a4aa}
+.like{padding:7px;margin:-5px -5px 0 0;color:#a4a4aa}
+@media(max-width:360px){article{gap:10px}article .info small{font-size:12px}#list article :is(img,ig-tile){width:78px;height:78px;flex-basis:78px}}
 .liked,#saved{color:#ef4260}
 .pin{border-radius:18px;box-shadow:0 2px 3px #0002,0 8px 15px #0002;transition:box-shadow .18s}
 .pin:hover{box-shadow:0 6px 28px #0004;border-color:white}
