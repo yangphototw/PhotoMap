@@ -6,7 +6,8 @@ import './style.css'
 import {createIcons,Aperture,Map,Layers,Plus,Images,RotateCw,Search,ArrowRight,Heart,MapPin,X,Undo2,LocateFixed,Maximize,Camera,ExternalLink,Copy,Trash2,ChevronLeft,ChevronRight,Download,Check} from 'lucide'
 import {studio,createEditor} from './editor.js'
 import './polish.css'
-import {displayPost,postMarkup,sharingFields,setupSharing,related,setupPortfolio,places,placeKey} from './exhibition.js'
+import {dashboard,reportSpot} from './moderation.js'
+import {igTile,displayPost,postMarkup,sharingFields,setupSharing,related,setupPortfolio,places,placeKey} from './exhibition.js'
 import {igField,setupIG,credit,rememberIG} from './credit.js'
 import {profileKey,choices,selectChoice,resetChoices,initStorage,updateStorage,configureStorage} from './preferences.js'
 import {adjust,positionIcon,precise,headingText,placementOptions} from './position.js'
@@ -49,8 +50,9 @@ const map=L.map('map',{zoomControl:false,zoomSnap:.25}).setView([25.1,121.65],10
 import {base} from './themes.js'
 base(map,true)
 L.control.zoom({position:'bottomright',zoomInTitle:'放大',zoomOutTitle:'縮小'}).addTo(map)
+$('#moderate').onclick=dashboard
 function pin(s,count){
- return L.divIcon({className:'pin',iconSize:[64,64],html:`<img decoding="async" src="${s.thumb||s.img}" alt="${safe(s.title)}">${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
+ return L.divIcon({className:'pin',iconSize:[64,64],html:`${igTile(s)||`<img decoding="async" src="${s.thumb||s.img}" alt="${safe(s.title)}">`}${count?`<b>${count}</b>`:choices[s.id]===1?'<b>♥</b>':''}`})
 }
 const portfolio=setupPortfolio(detail,pin,toast)
 const pins=new MarkerClusterGroup({maxClusterRadius:82,animate:false,iconCreateFunction:g=>pin(g.getAllChildMarkers()[0].options.spot,g.getChildCount())}).addTo(map)
@@ -79,7 +81,7 @@ function render(){
  $('#filters').innerHTML=['全部','想去','略過','我的上傳'].map((n,i)=>`<button class="${i===filter?'active':''}">${i===1?icon('heart'):''}${n}</button>`).join('')
  $('#filters').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{filter=i;query.value='';render();fit();scheduleMap()})
  $('#summary').innerHTML=`<strong>攝影景點</strong><small>${items.length} 個地點${nextPage?" · 尚有更多":""}</small>`
- $('#list').innerHTML=items.map((s,i)=>`<article><img loading="lazy" decoding="async" src="${s.thumb||s.img}" alt=""><div class="spot-text"><button class="info"><strong>${safe(s.title)}${groups[i].length>1?' · '+groups[i].length+' 組作品':''}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button>${credit(s)}</div><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
+ $('#list').innerHTML=items.map((s,i)=>`<article>${igTile(s)||`<img loading="lazy" decoding="async" src="${s.thumb||s.img}" alt="">`}<div class="spot-text"><button class="info"><strong>${safe(s.title)}${groups[i].length>1?' · '+groups[i].length+' 組作品':''}</strong><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><small>${icon('camera')}${safe(s.author)}</small></button>${credit(s)}</div><button aria-label="想去" class="like ${choices[s.id]===1?'liked':''}">${icon('heart')}</button></article>`).join('')||'<p>這裡還沒有景點</p>'
  pins.clearLayers()
  const markers=items.map((s,i)=>{
   const row=$('#list').children[i]
@@ -122,7 +124,8 @@ function detail(s,selected=0){
  <button id="viewPoint">${icon('map-pin')}查看拍攝位置${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
  <div id="details">${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  <button id="copy">${icon('copy')}分享</button></div>
- <section id="related"></section><p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
+ ${s.community?'<button id="reportSpot">⋯ 檢舉或建議修正</button>':''}<section id="related"></section><p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
+ if($('#reportSpot'))$('#reportSpot').onclick=()=>reportSpot(s)
  related($('#related'),s,row=>detail(row),row=>upload(null,L.latLng(row.lat,row.lng),row.title,false,placeKey(row)),portfolio)
  if(s.embedOnly){
   const hero=$('.hero')
@@ -375,6 +378,14 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
   if(first&&!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
   const {lat,lng}=marker.getLatLng().wrap()
   const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,...instagram(),note:form.note.value.trim(),camera:first?.camera||null,author:form.nickname?.value.trim()||'我',time:Date.now()}
+  const gps=first?.gps
+  if(valid(gps?.latitude,gps?.longitude)&&map.distance([lat,lng],[gps.latitude,gps.longitude])>10000){
+   s.far=true
+   if(!confirm('定位和拍攝 GPS 相距超過 10 公里，仍要使用目前位置嗎？'))return
+  }
+  if(s.post&&community.some(row=>row.post===s.post)&&!confirm('地圖已有這則 IG 貼文，仍要投稿嗎？'))return
+  const near=community.find(row=>map.distance(pos(row),[lat,lng])<100&&row.title.trim()===title)
+  if(!s.placeId&&near&&confirm('附近已有「'+near.title+'」，要加入同景點並保留自己的機位嗎？取消可獨立投稿。'))s.placeId=placeKey(near)
   ready=false
   send.disabled=true
   sending=true
@@ -397,6 +408,7 @@ map.on('click',e=>{if(!map._popup?.isOpen())upload(null,e.latlng)})
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)upload(Array.from(e.dataTransfer.files))}
 function parseIssue(i){
+ if(i.created_at&&Date.parse(i.created_at)>=Date.parse('2026-12-14T21:08:40+08:00'))return []
  if(i.pull_request||!i.title.startsWith('[PhotoMap] ')||!i.body)return []
  const m=i.body.match(/^PhotoMap: (-?[\d.]+), (-?[\d.]+)/)
  const pics=i.body.match(/https:\/\/github\.com\/user-attachments\/assets\/[a-f0-9-]{36}\b/gi)?.slice(0,8)
@@ -569,7 +581,14 @@ function startUpdates(){
  const ws=socket=new WebSocket(endpoint.replace(/^http/,'ws')+'/events')
  ws.onopen=()=>{if(retry)refreshCommunity();retry=0}
  ws.onmessage=({data})=>{
-  const {id,version}=JSON.parse(data)
+  const {id,version,hidden}=JSON.parse(data)
+  if(hidden){
+   notices.delete(id);pending.delete(id)
+   community=community.filter(row=>row.id!==id)
+   if($('#modal .hero')?.dataset.spot===id)modal.close()
+   if(deck.hidden||$('#card')?.dataset.spot===id)render()
+   return
+  }
   notices.set(id,version);scheduleFlush()
  }
  ws.onclose=()=>{

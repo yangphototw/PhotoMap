@@ -1,5 +1,5 @@
 import {handle,invalidIG,postUrl,invalidPost,coauthors} from '../instagram.js'
-import {config,preferences,photographer} from './preferences.js'
+import {config,preferences,photographer,identity} from './preferences.js'
 export {PrivateChoices} from './preferences.js'
 export {PhotoLibrary} from './library.js'
 const site='https://yangphototw.github.io'
@@ -124,6 +124,23 @@ export default {
    const path=new URL(req.url).pathname
    const library=env.LIBRARY?.get(env.LIBRARY.idFromName('public-v1'))
    if(path==='/health')return reply({ready:library?!!env.DRIVE_OWNER:!!env.PHOTOS_TOKEN,clientId:config(env),storage:library?'drive':'github',queue:!!library})
+   if(library&&['/report','/admin'].includes(path)){
+    check(req.headers.get('origin')===site,'來源不符',403)
+    if(req.method==='OPTIONS')return new Response(null,{headers,status:204})
+    check(req.method==='POST'&&req.headers.get('content-type')?.startsWith('application/json')&&Number(req.headers.get('content-length')||Infinity)<=8192,'請求無效')
+    const who=await identity(req,env)
+    check(who&&(path==='/report'||who.admin),'請使用授權帳號登入',401)
+    if(path==='/report')check((await env.UPLOADS.limit({key:'report:'+who.actor})).success,'請稍後再試',429)
+    const body=await req.json()
+    check(body&&typeof body==='object','請求無效')
+    if(path==='/admin'&&body.op==='preview'){
+     check(typeof body.id==='string'&&idPattern.test(body.id),'照片編號無效')
+     const r=await library.fetch('https://internal/private-photo?id='+body.id+'&view=card')
+     return new Response(r.body,{status:r.status,headers:{...headers,'Content-Type':r.headers.get('Content-Type'),'X-Content-Type-Options':'nosniff'}})
+    }
+    const res=await library.fetch('https://internal'+path,{method:'POST',body:JSON.stringify({actor:who.actor,body})})
+    return reply(await res.json(),res.status)
+   }
    if(library&&path==='/events'){
     check(req.headers.get('origin')===site&&req.headers.get('Upgrade')?.toLowerCase()==='websocket','來源不符',403)
     return library.fetch(req)
@@ -159,31 +176,21 @@ export default {
     check(['thumb','card','full'].includes(view),'尺寸無效')
     const cacheKey=new Request(new URL(path+'?view='+view,req.url))
     const cached=await caches.default.match(cacheKey)
-    if(cached)return cached
+    if(cached){
+     const access=await library.fetch('https://internal/access?id='+id)
+     if(!access.ok)return reply({error:'找不到照片'},404)
+     return new Response(cached.body,{headers:{...Object.fromEntries(cached.headers),'cache-control':'private,no-store'}})
+    }
     const photo=await library.fetch('https://internal/photo?id='+id+'&view='+view)
     if(photo.ok)ctx.waitUntil(caches.default.put(cacheKey,photo.clone()).catch(()=>{}))
-    return photo
+    return new Response(photo.body,{status:photo.status,headers:{...Object.fromEntries(photo.headers),'cache-control':'private,no-store'}})
    }
    if(library&&path==='/spots'&&req.method==='GET'){
     const cursor=new URL(req.url).searchParams.get('before')||''
     check(/^\d{0,15}$/.test(cursor),'分頁無效')
     const url=new URL(req.url)
-    const ids=url.searchParams.get('ids')?.split(',')||[],rev=url.searchParams.get('rev')?.split(',')||[]
-    const live=ids.length&&ids.length<=80&&ids.length===rev.length&&ids.every(id=>idPattern.test(id))&&rev.every(v=>/^\d{1,12}$/.test(v))&&[...url.searchParams.keys()].length===2
-    const key=live?new Request(url):null
-    if(key){
-     const cached=await caches.default.match(key)
-     if(cached)return cached
-    }
     const result=await library.fetch('https://internal/spots'+url.search)
     const response=new Response(result.body,{status:result.status,headers:{...headers,'Content-Type':'application/json','Access-Control-Expose-Headers':'X-Next','X-Next':result.headers.get('X-Next')||''}})
-    if(key&&response.ok){
-     const rows=await response.clone().json()
-     if(rows.length===ids.length&&rows.every(row=>String(row.version)===rev[ids.indexOf(row.id)])){
-      response.headers.set('Cache-Control','public, max-age=30')
-      ctx.waitUntil(caches.default.put(key,response.clone()).catch(()=>{}))
-     }
-    }
     return response
    }
    if(path==='/spots'&&req.method==='GET'){
@@ -228,10 +235,14 @@ export default {
    const limiter=library&&input.job&&env.QUEUED?env.QUEUED:env.TOTAL
    check((await limiter.limit({key:'all'})).success,'目前投稿人數較多，請稍後再試',429)
    if(library){
+    const who=await identity(req,env)
+    check(who,'請重新登入 Google',401)
+    const prints=await Promise.all(photos.map(async f=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('')))
+    check(new Set(prints).size===prints.length,'同一次上傳包含相同照片')
     const data=new FormData()
     const cameras=photos.map((_,i)=>cleanCamera(input.cameras?.[i]===undefined?item.camera:input.cameras[i]))
     if(input.job!=null)check(typeof input.job==='string'&&idPattern.test(input.job),'排隊編號無效')
-    data.set('input',JSON.stringify({item,hash,editing,job:input.job,version:input.version,order:input.order,cameras}))
+    data.set('input',JSON.stringify({...who,prints,answer:Number.isInteger(input.answer)?input.answer:null,far:input.far===true,item,hash,editing,job:input.job,version:input.version,order:input.order,cameras}))
     for(const file of photos)data.append('photo',file,'photo.jpg')
     const result=await library.fetch('https://internal/upload',{method:'POST',headers:{'X-Upload-Size':String(size)},body:data})
     return reply(await result.json(),result.status===200?(editing?200:201):result.status)

@@ -59,7 +59,7 @@ export async function recent(params={},signal){
  return {rows,next}
 }
 export async function submit(s,changes,job,owner=profileKey()){
- const token=s.portfolio===true&&owner===profileKey()?sessionToken():''
+ const token=owner===profileKey()?sessionToken():''
  if(s.portfolio===true&&!token)throw Object.assign(Error('請用原帳號登入後重試。'),{status:401})
  const {title,note,camera,lat,lng,heading,id,author}=s
  const editing=!!changes
@@ -70,13 +70,22 @@ export async function submit(s,changes,job,owner=profileKey()){
  if(!key)throw Error('此裝置沒有編輯權限')
  form.append('key',key)
  form.append('spot',JSON.stringify({id,title,note,camera,lat,lng,heading,post:s.post,placeId:s.placeId,portfolio:s.portfolio,instagram:s.instagram,collaborators:s.collaborators,author:author==='我'?'':author,
-  edit:editing,version:s.version||0,cameras,order:changes?.order,job}))
+  answer:s.answer,far:s.far,edit:editing,version:s.version||0,cameras,order:changes?.order,job}))
  for(const img of files){
   const photo=await (await fetch(img)).blob()
   if(photo.size>2097152)throw Error('照片超過 2 MB，請縮小後再試')
   form.append('photo',photo,'upload.jpg')
  }
  const response=await fetch(endpoint+'/upload',{method:'POST',headers:token?{Authorization:'Bearer '+token}:{},body:form,signal:AbortSignal.timeout(90000)})
+ if(response.status===428){
+  const answer=prompt((await response.json()).error)
+  if(!answer||!/^\d{1,2}$/.test(answer.trim())||s.answer!==undefined){
+   delete s.answer
+   throw Object.assign(Error('未完成確認，請稍後重試。'),{status:400})
+  }
+  s.answer=Number(answer)
+  try{return await submit(s,changes,job,owner)}finally{delete s.answer}
+ }
  return publication(response,id)
 }
 export async function checkJob(job,id){

@@ -125,6 +125,7 @@ export function updateStorage(){
  $('#signOut').hidden=!state.session
  $('#myPortfolio').hidden=!sessionToken()
  $('#monitor').hidden=!state.session||!state.admin||state.expired
+ $('#moderate').hidden=$('#monitor').hidden
  if($('#monitor').hidden)hideMonitor()
  $('#syncNow').disabled=working
  $('#signOut').disabled=working

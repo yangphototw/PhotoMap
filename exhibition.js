@@ -7,6 +7,35 @@ import {recent} from './community.js'
 import {base} from './themes.js'
 import './exhibition.css'
 
+export function igTile(s){
+ const url=s.embedOnly&&postUrl(s.post)
+ return url?'<ig-tile data-post="'+url+'" aria-hidden="true"></ig-tile>':''
+}
+const observe=new IntersectionObserver(entries=>{
+ for(const {target,isIntersecting} of entries){
+  clearTimeout(target.timer)
+  target.timer=setTimeout(()=>{
+   if(!target.isConnected)return
+   if(!isIntersecting){target.replaceChildren();return}
+   if(target.firstChild)return
+   const url=postUrl(target.dataset.post)
+   if(!url)return
+   const f=document.createElement('iframe')
+   f.src=url+'embed/'
+   f.title='Instagram 縮圖'
+   f.referrerPolicy='no-referrer'
+   f.tabIndex=-1
+   target.append(f)
+   target.resize()
+  },isIntersecting?220:1200)
+ }
+})
+const sizes=new ResizeObserver(entries=>entries.forEach(({target})=>target.resize()))
+customElements.define('ig-tile',class extends HTMLElement{
+ connectedCallback(){observe.observe(this);sizes.observe(this)}
+ disconnectedCallback(){clearTimeout(this.timer);observe.unobserve(this);sizes.unobserve(this)}
+ resize(){if(this.firstChild)this.firstChild.style.transform='scale('+this.clientWidth/360+')'}
+})
 export const placeKey=s=>s.placeId||s.id
 export function places(rows){
  const groups=new Map()
@@ -139,7 +168,8 @@ function tile(row,open){
  const b=document.createElement('button')
  b.type='button'
  b.innerHTML='<img loading="lazy" alt=""><strong></strong><small></small>'
- b.querySelector('img').src=row.thumb||row.img
+ if(igTile(row))b.querySelector('img').outerHTML=igTile(row)
+ else b.querySelector('img').src=row.thumb||row.img
  b.querySelector('strong').textContent=row.title
  b.querySelector('small').textContent=row.author+(row.pics.length?' · '+row.pics.length+' 張':'')+(row.post?' · IG':'')
  b.onclick=()=>open(row)
@@ -167,7 +197,7 @@ function pages(container,params,receive){
 export function related(box,s,open,join,portfolio){
  if(!s.community)return
  box.innerHTML=`<div class="preview"></div><div class="works-header"><strong>同景點作品</strong><button type="button">＋ 我也拍過</button></div><div class="work-grid"></div>`
- if(!s.embedOnly)displayPost(box.querySelector('.preview'),s.post)
+ if(!s.embedOnly)displayPost(box.querySelector('.preview'),s.post,true)
  box.querySelector('.works-header button').onclick=()=>join(s)
  if(s.photographer){
   const link=document.createElement('button')

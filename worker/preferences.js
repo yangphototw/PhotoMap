@@ -10,6 +10,16 @@ export function config(env){
  const id=env.GOOGLE_CLIENT_ID?.trim()
  return env.PREFERENCES&&/^\d+-[\w-]+\.apps\.googleusercontent\.com$/.test(id)?id:''
 }
+export async function identity(req,env){
+ const salt=env.ADMIN_DIGEST||env.DRIVE_OWNER
+ const match=/^Bearer ([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'')
+ if(!req.headers.has('Authorization'))return {actor:'g'+await digest('guest:'+salt+':'+(req.headers.get('CF-Connecting-IP')||'unknown'))}
+ if(!match||!env.PREFERENCES)return null
+ const stub=env.PREFERENCES.get(env.PREFERENCES.idFromName(match[1]))
+ const res=await stub.fetch('https://internal/',{method:'POST',body:JSON.stringify({kind:'identity',key:await digest(match[2])})})
+ if(!res.ok)return null
+ return {actor:'u'+await digest('member:'+salt+':'+match[1]),admin:(await res.json()).admin===true}
+}
 export async function photographer(req,env){
  const match=/^Bearer ([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'')
  if(!match||!env.PREFERENCES)return null
@@ -87,6 +97,7 @@ export class PrivateChoices{
    if(!id){id=crypto.randomUUID();sql.exec('INSERT INTO portfolio VALUES(?)',id)}
    return Response.json({photographer:id})
   }
+  if(kind==='identity')return Response.json({admin:!!sql.exec('SELECT 1 FROM admins WHERE key=?',key).toArray().length})
   if(kind==='monitor')return sql.exec('SELECT 1 FROM admins WHERE key=?',key).toArray().length?Response.json({ok:true}):error(403)
   if(kind==='logout'){
    // Keep the proof until expiry so the same Google credential cannot be replayed.

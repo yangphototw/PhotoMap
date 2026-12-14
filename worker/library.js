@@ -1,5 +1,6 @@
 // One SQLite-backed catalog for the public map. Drive IDs never come from clients.
 import {setup,stats,enqueue,drain,receipt,count} from './jobs.js'
+import {setupPolicy,admit,duplicate,register,hidden,moderate,report} from './moderation.js'
 export const CAP=1_000_000_000_000
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const api='https://www.googleapis.com/drive/v3/files'
@@ -23,6 +24,7 @@ export class PhotoLibrary {
   this.run("CREATE INDEX IF NOT EXISTS portfolio_idx ON spots(json_extract(data,'$.photographer'))")
   this.run("CREATE INDEX IF NOT EXISTS place_idx ON spots(coalesce(json_extract(data,'$.placeId'),id))")
   setup(this)
+  setupPolicy(this)
  }
  run(q,...args){return this.sql.exec(q,...args).toArray()}
  one(q,...args){return this.run(q,...args)[0]}
@@ -169,6 +171,7 @@ export class PhotoLibrary {
  prepare(input,files){
   const {item,hash,editing,version,order,cameras}=input
   const old=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.id)?.data||'null')
+  requireOK(!hidden(this,item.id),'投稿已下架',403)
   if(editing)requireOK(old,'景點已不存在',404)
   if(old){
    requireOK(old.editHash===hash&&hash,'此瀏覽器沒有編輯權限',403)
@@ -177,7 +180,7 @@ export class PhotoLibrary {
   }
   if(item.placeId&&item.placeId!==item.id&&item.placeId!==old?.placeId){
    const parent=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.placeId)?.data||'null')
-   requireOK(parent&&(!parent.placeId||parent.placeId===parent.id),'這個景點已變更，請重新選擇',400)
+   requireOK(!hidden(this,item.placeId)&&parent&&(!parent.placeId||parent.placeId===parent.id),'這個景點已變更，請重新選擇',400)
    if(old)requireOK(!this.one("SELECT 1 FROM spots WHERE coalesce(json_extract(data,'$.placeId'),id)=? AND id<>? LIMIT 1",item.id,item.id),'已有其他作品加入此景點，無法移到另一個景點',400)
   }
   const album=old?(old.photos||[{id:old.id,camera:old.camera,size:old.size}]):[]
@@ -192,12 +195,17 @@ export class PhotoLibrary {
   const {item,editing,cameras}=input
   const {old,album,indices}=this.prepare(input,files)
   if(old&&!editing)return old
-  const added=files.reduce((sum,file)=>sum+file.size,0)
+  const refs=files.map((_,i)=>duplicate(this,input,i))
+  const added=files.reduce((sum,file,i)=>sum+(refs[i]?0:file.size),0)
   requireOK(this.one('SELECT bytes FROM usage').bytes+added<=CAP,'拾景已達 1 TB 上限',507)
+  const flag=input.flag
+  admit(this,input,files.length)
+  if(flag)input.flag=flag
   const ids=[]
   for(const [i,file] of files.entries()){
    const id=crypto.randomUUID()
-   await this.upload(id,file)
+   if(refs[i])this.run('INSERT INTO media VALUES(?,?,?,0)',id,refs[i],file.size)
+   else await this.upload(id,file)
    ids.push(id)
    album.push({id,size:file.size,camera:cameras[i],drive:true})
   }
@@ -206,6 +214,7 @@ export class PhotoLibrary {
   return row
  }
  commit(input,album,indices,added,ids){
+  register(this,input,ids)
   const {item,hash}=input
   const old=JSON.parse(this.one('SELECT data FROM spots WHERE id=?',item.id)?.data||'null')
   const photos=indices.map(i=>album[i])
@@ -215,7 +224,7 @@ export class PhotoLibrary {
   return row
  }
  notify(row){
-  const text=JSON.stringify({id:row.id,version:row.version})
+  const text=JSON.stringify({id:row.id,version:row.version,...(hidden(this,row.id)?{hidden:true}:{})})
   for(const ws of this.ctx.getWebSockets?.()||[])try{ws.send(text)}catch{}
  }
  webSocketMessage(ws){ws.close(1008,'Read only')}
@@ -229,10 +238,15 @@ export class PhotoLibrary {
     this.ctx.acceptWebSocket(server)
     return new Response(null,{status:101,webSocket:client})
    }
+   if(u.pathname==='/access')return new Response(null,{status:this.one('SELECT 1 FROM media WHERE id=? AND published=1',u.searchParams.get('id'))?204:404})
+   if(u.pathname==='/admin'||u.pathname==='/report'){
+    const {body,actor}=await req.json()
+    return this.serial(()=>Response.json(u.pathname==='/admin'?moderate(this,body,actor):report(this,body,actor))).catch(e=>Response.json({error:e.status?e.message:'操作失敗'},{status:e.status||503}))
+   }
    if(u.pathname==='/monitor')return Response.json(stats(this,CAP))
    if(u.pathname==='/job')return receipt(this,u.searchParams.get('job'))
-   if(u.pathname==='/photo'){
-    const photo=this.one('SELECT remote FROM media WHERE id=? AND published=1',u.searchParams.get('id'))
+   if(u.pathname==='/photo'||u.pathname==='/private-photo'){
+    const photo=this.one('SELECT remote FROM media WHERE id=?'+(u.pathname==='/photo'?' AND published=1':''),u.searchParams.get('id'))
     requireOK(photo?.remote,'找不到照片',404)
     const target=api+'/'+encodeURIComponent(photo.remote)
     count(this,'mediaReads')
@@ -261,7 +275,7 @@ export class PhotoLibrary {
      this.serial(()=>this.refreshClaims()).catch(()=>{})
     }
     const cursor=Number(u.searchParams.get('before'))||Number.MAX_SAFE_INTEGER
-    const filters=['seq<?'],args=[cursor]
+    const filters=['seq<?','NOT EXISTS (SELECT 1 FROM authors WHERE spot=spots.id AND hidden=1)'],args=[cursor]
     for(const [param,column] of [['place',"coalesce(json_extract(data,'$.placeId'),id)"],['photographer',"json_extract(data,'$.photographer')"]]){
      if(!u.searchParams.has(param))continue
      const id=u.searchParams.get(param)
