@@ -120,7 +120,10 @@ export function displayPost(box,spot,swipe=false){
   const fallbackY=spot.igFocus?.y||(url.includes('/reel/')?260:166)
   const top=known?56+inset:54+(fallbackY-54)*1.5-height/2
   media.bounds={top,height,edge:swipe?38:1,focus:swipe?spot.igFocus:null}
-  if(!swipe)media.style.aspectRatio='538 / '+height
+  if(!swipe){
+   media.style.aspectRatio='538 / '+height
+   media.style.setProperty('--fit-width',86*538/height+'dvh')
+  }
   media.layout()
  }
  fit()

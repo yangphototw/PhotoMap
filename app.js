@@ -16,6 +16,7 @@ import {enqueue,initQueue,inQueue} from './outbox.js'
 import {connect,queueEnabled,googleClient,endpoint,owned,recent,submit,editable} from './community.js'
 import {setupTime,timeField,timeLabel} from './capture.js'
 import {cameraFields,issueCamera} from './camera.js'
+import './layout.css'
 
 function settings(camera){
  const fields=cameraFields(camera).map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')
@@ -121,12 +122,14 @@ function detail(s,selected=0){
  if(deck.hidden)map.panTo(pos(s))
  const pics=s.pics||[s.img]
  dialog(`<div class="hero"><img src="${s.img}" alt="${safe(s.title)}">${pics.length>1?'<button id="prev">‹</button><button id="next">›</button>':''}</div>
- <div class="pad"><small>社群投稿${byline(s)?' ・ '+safe(s.author):''}</small>${credit(s)}<h2>${safe(s.title)}</h2><p>${safe(s.area)} ${precise(s)}</p>
- ${inQueue(s.id)?'<p>上傳處理中</p>':editable(s)?`<div class="manage"><button id="editSpot">編輯景點</button>${pics.length<8?'<button id="appendPhotos">＋ 新增照片</button>':''}</div>`:s.community&&!s.editHash?'<button id="claim">舊投稿編輯授權</button>':''}
- <button id="viewPoint">${icon('map-pin')}查看拍攝位置${Number.isFinite(s.heading)?'　'+headingText(s.heading):''}</button>
- <div id="details">${timeLabel(s.shotTimes?.[0])}${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p><div class="row"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
+ <div class="pad spot-sheet"><small>社群投稿${byline(s)?' ・ '+safe(s.author):''}</small>
+ <h2>${safe(s.title)}</h2>${credit(s,true)}
+ <button id="viewPoint" aria-label="查看拍攝位置">${icon('map-pin')}<span>${safe(s.area)} ${precise(s)}${Number.isFinite(s.heading)?' · '+headingText(s.heading):''}</span>${icon('chevron-right')}</button>
+ <div class="row spot-actions"><button class="primary" id="want">${icon('heart')}${choices[s.id]===1?'取消想去':'加入想去'}</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${pos(s).join(',')}">導航 ↗</a>
  <button id="copy">${icon('copy')}分享</button></div>
- ${s.community?'<button id="reportSpot">⋯ 檢舉或建議修正</button>':''}<section id="related"></section><p>${s.community?`投稿編號 <small>${safe(s.id)}</small>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</p></div>`)
+ <div id="details">${timeLabel(s.shotTimes?.[0])}${s.camera?settings(s.camera):''}</div><p>${safe(s.note)}</p>
+ ${inQueue(s.id)?'<p>上傳處理中</p>':editable(s)?`<div class="manage"><button id="editSpot">編輯景點</button>${pics.length<8?'<button id="appendPhotos">＋ 新增照片</button>':''}</div>`:s.community&&!s.editHash?'<button id="claim">舊投稿編輯授權</button>':''}
+ <section id="related"></section><footer class="spot-footer">${s.community?`<button id="reportSpot">檢舉或建議修正</button><details><summary>投稿編號</summary><small>${safe(s.id)}</small></details>`:`<a target="_blank" rel="noopener" href="${github+'/issues/'+s.number}">留言與查看投稿 ↗</a>`}</footer></div>`)
  if($('#reportSpot'))$('#reportSpot').onclick=()=>reportSpot(s)
  related($('#related'),s,row=>detail(row),row=>upload(null,L.latLng(row.lat,row.lng),row.title,false,placeKey(row)),portfolio)
  if(s.embedOnly){
@@ -197,7 +200,7 @@ function swipe(){
  }
  const left=all().filter(s=>!choices[s.id]),s=left[0]
  deck.innerHTML=`<div class="progress">還有 ${left.length}${nextPage?'+':''} 個景點 <button id="saved">♥ 想去 ${Object.values(choices).filter(value=>value===1).length}</button></div>
- ${s?`<div class="stack">${left[1]?`<div class="under">${igTile(left[1])||`<img fetchpriority="low" src="${left[1].card||left[1].img}" alt="">`}<strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><small>${icon('map-pin')}${safe(s.area||coords(s))}</small><h1>${safe(s.title)}</h1>${timeLabel(s.shotTimes?.[0])}${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}<span class="byline">${byline(s)}</span>${credit(s)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
+ ${s?`<div class="stack">${left[1]?`<div class="under">${igTile(left[1])||`<img fetchpriority="low" src="${left[1].card||left[1].img}" alt="">`}<strong>${safe(left[1].title)}</strong></div>`:''}<div id="card"><img class="ambience" draggable="false" alt="" src="${s.card||s.img}"><img draggable="false" src="${s.card||s.img}" alt=""><div><h1>${safe(s.title)}</h1><small>${icon('map-pin')}${safe(s.area||coords(s))}</small>${timeLabel(s.shotTimes?.[0])}${s.camera?`<span class="card-settings">${cameraFields(s.camera).filter(([,v])=>v!=='—').map(([k,v])=>k==='ISO'?'ISO '+v:v).join(' · ')}</span>`:''}<span class="byline">${byline(s)}</span>${credit(s,true)}</div><b></b></div></div>`:'<div class="done"><h2>看完所有景點了！</h2><button class="primary" id="review">重新探索</button></div>'}
  <div class="actions"><button title="左滑略過" id="skip" ${s?'':'disabled'}>${icon('x')}</button><button title="復原" id="undo" ${historyStack.length?'':'disabled'}>${icon('undo-2')}</button><button title="右滑想去" id="yes" ${s?'':'disabled'}>${icon('heart')}</button></div><small>← 左滑略過　・　點照片看詳情　・　右滑想去 →</small>`
  $('#saved').onclick=()=>{filter=1;query.value='';page(false);fit();$('main').classList.add('show')}
  $('#undo').onclick=()=>{if(busy)return;const [id,v]=historyStack.pop();selectChoice(id,v);render()}
@@ -539,7 +542,7 @@ function updateCardCredit(rows){
  text.querySelector('.byline').innerHTML=byline(current)
  icons()
  text.querySelector('.ig-credits')?.remove()
- text.insertAdjacentHTML('beforeend',credit(current))
+ text.insertAdjacentHTML('beforeend',credit(current,true))
 }
 function mergeLive(rows,own=false){
  let changed=false
