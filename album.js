@@ -37,6 +37,7 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
  <div class="row"><strong id="photoCount"></strong><button type="button" id="addPictures">＋ 新增照片</button></div>
  <input type="file" accept="image/*" multiple hidden id="albumFiles">
  <div class="albumGrid"></div>
+ <label class="album-cover">封面<select id="albumCover" aria-label="更換封面照片"></select></label>
  <div class="albumActions"><button type="button" id="cover">設為封面</button><button type="button" id="left">往前移</button><button type="button" id="right">往後移</button><button type="button" id="unadd">取消加入</button></div>
  <label>景點名稱<input name="title" required maxlength="60"></label>
  ${timeField}
@@ -86,6 +87,11 @@ export function editAlbum(s,dialog,show,commit,addNow,draft,library=[]){
    b.onclick=()=>{selected=i;refresh()}
    grid.append(b)
   })
+  const cover=$('#albumCover')
+  cover.parentElement.hidden=shots.length<2
+  cover.replaceChildren(...shots.map((_,i)=>new Option('第 '+(i+1)+' 張'+(i===0?'（目前封面）':''),i)))
+  cover.disabled=busy
+  cover.onchange=()=>{selected=Number(cover.value);move(0)}
   $('#cover').disabled=$('#left').disabled=!selected||busy
   $('.albumActions').hidden=!shots.length
   $('#right').disabled=selected>=shots.length-1||busy

@@ -389,6 +389,14 @@ function upload(files,p=map.getCenter(),suggested='',picked=false,placeId){
   if(first&&!img){status.textContent='無法輸出，請縮小照片或減少張數。';return}
   const {lat,lng}=marker.getLatLng().wrap()
   const s={...sharing(),id:crypto.randomUUID(),lat,lng,heading,img,title,shotTimes:[(first||postShot).takenAt||''],...instagram(),note:form.note.value.trim(),camera:first?.camera||null,author:form.nickname.disabled?'我':form.nickname.value.trim()||'我',time:Date.now()}
+  try{
+   const rest=editor.series()
+   if(rest.length){
+    s.pics=[img,...rest.map(p=>p.img)]
+    s.cameras=[s.camera,...rest.map(p=>p.camera)]
+    s.shotTimes.push(...rest.map(p=>p.takenAt||''))
+   }
+  }catch(err){status.textContent=err.message;return}
   const gps=first?.gps
   if(valid(gps?.latitude,gps?.longitude)&&map.distance([lat,lng],[gps.latitude,gps.longitude])>10000){
    s.far=true

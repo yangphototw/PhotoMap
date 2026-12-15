@@ -27,6 +27,11 @@ export const studio=`<section class="studio">
  <div id="workspace" hidden>
   <div class="stage"><canvas id="preview" aria-label="作品預覽，可拖曳調整構圖"></canvas><span id="frame"></span></div>
   <div class="strip"></div>
+  <div class="cover-choice">
+   <label>封面<select id="coverIndex" aria-label="封面照片"></select></label>
+   <span id="orientation" aria-live="polite"></span>
+   <label id="includeSeries" hidden><input type="checkbox" id="series">其餘照片以原比例一併公開</label>
+  </div>
   <div class="editrow">
    <button type="button" id="earlier" title="往前移"><i data-lucide="chevron-left"></i></button>
    <button type="button" id="later" title="往後移"><i data-lucide="chevron-right"></i></button>
@@ -65,9 +70,13 @@ export function createEditor(form,change){
  const $=s=>form.querySelector(s), canvas=$('#preview'),stage=$('.stage')
  const shots=[]
  let active=0,mode=0,format=0,gap=0,dark=false,loading=false,raf=0
+ let single=false
  const current=()=>shots[active]
- const ratio=()=>formats[format][1]||(shots[0].rot%2?shots[0].img.height/shots[0].img.width:shots[0].img.width/shots[0].img.height)
- const boxes=()=>cells(shots.length,mode,ratio())
+ const cover=()=>single?current():shots[0]
+ const visible=()=>single?[current()]:shots
+ const direction=r=>r>1.02?'橫幅':r<.98?'直幅':'正方形'
+ const ratio=()=>formats[format][1]||(cover().rot%2?cover().img.height/cover().img.width:cover().img.width/cover().img.height)
+ const boxes=()=>cells(visible().length,mode,ratio())
  function draw(target,size){
   const r=ratio()
   const w=Math.max(1,Math.round(size*Math.min(1,r))),h=Math.max(1,Math.round(size*Math.min(1,1/r)))
@@ -79,7 +88,7 @@ export function createEditor(form,change){
   ctx.imageSmoothingQuality=target===canvas?'medium':'high'
   const g=Math.min(w,h)*gap/100
   boxes().forEach(([x,y,cw,ch],i)=>{
-   const s=shots[i],img=s.img
+   const s=visible()[i],img=s.img
    const X=x*(w-g)+g,Y=y*(h-g)+g,W=cw*(w-g)-g,H=ch*(h-g)-g
    const iw=s.rot%2?img.height:img.width,ih=s.rot%2?img.width:img.height
    const scale=(s.fit?Math.min:Math.max)(W/iw,H/ih)*s.zoom
@@ -95,7 +104,7 @@ export function createEditor(form,change){
  }
  function frame(){
   if(!shots.length)return
-  const [x,y,w,h]=boxes()[active]
+  const [x,y,w,h]=boxes()[single?0:active]
   const rect=canvas.getBoundingClientRect(),base=stage.getBoundingClientRect()
   Object.assign($('#frame').style,{left:rect.left-base.left+x*rect.width+'px',top:rect.top-base.top+y*rect.height+'px',width:w*rect.width+'px',height:h*rect.height+'px'})
  }
@@ -119,27 +128,43 @@ export function createEditor(form,change){
   const n=shots.length
   $('#workspace').hidden=!n
   $('#pick').hidden=!!n
-  change(shots[0],n,loading)
+  change(cover(),single?1:n,loading)
+  $('#coverIndex').replaceChildren(new Option('組圖','all'),...shots.map((_,i)=>new Option('第 '+(i+1)+' 張',i)))
+  $('#coverIndex').value=single?String(active):'all'
+  $('#coverIndex').parentElement.hidden=n<2
+  $('#includeSeries').hidden=!single||n<2
+  $('#orientation').textContent=n?(format?'':'原圖 · ')+direction(ratio()):''
   if(!n)return
   $('.strip').innerHTML=shots.map((s,i)=>`<button type="button" data-index="${i}" aria-label="選取第 ${i+1} 張"><img draggable="false" src="${s.thumb}" alt=""></button>`).join('')+(n<6?'<button type="button" id="more" aria-label="加入照片">+</button>':'')
   $('.strip').onclick=e=>{
    const b=e.target.closest('button')
    if(b?.id==='more')$('#files').click()
-   else if(b)select(+b.dataset.index)
+   else if(b){
+    if(single)choose(+b.dataset.index)
+    else select(+b.dataset.index)
+   }
   }
   $('.formats').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',format===i))
-  $('#layouts').hidden=n===1
+  $('#layouts').hidden=n===1||single
   $('#layouts').innerHTML=modes.map((label,i)=>`<button type="button" aria-label="${label}" title="${label}" data-mode="${i}" aria-pressed="${i===mode}">${diagram(cells(n,i,ratio()))}</button>`).join('')
   $('#gap').value=gap
   draw(canvas,1080)
   select(active)
  }
+ function choose(index){
+  single=index!=='all'
+  if(single)active=Number(index)
+  format=single?0:1
+  gap=single?0:.75
+  refresh()
+ }
+ $('#coverIndex').onchange=e=>choose(e.target.value)
  async function add(files){
   if(loading||!files?.length)return
   loading=true
   const status=$('#editorStatus'),old=shots.length
   const batch=Array.from(files).slice(0,6-old)
-  change(shots[0],old,true)
+  change(cover(),old,true)
   let failed=0
   for(const file of batch){
    status.textContent=`讀取照片中　${shots.length-old+failed+1} / ${batch.length}`
@@ -151,7 +176,10 @@ export function createEditor(form,change){
   }
   loading=false
   status.textContent=failed?'部分照片無法讀取，請改用 JPEG、PNG 或 WebP。':files.length>batch.length?'組圖最多 6 張。':''
-  if(old<2&&shots.length>1){if(!format)format=1;gap=.75}
+  if(old<2&&shots.length>1){
+   single=form.classList.contains('ig-ready')
+   if(!single){if(!format)format=1;gap=.75}
+  }
   refresh()
  }
  $('#files').onchange=e=>{add(Array.from(e.target.files));e.target.value=''}
@@ -172,7 +200,7 @@ export function createEditor(form,change){
  $('#remove').onclick=()=>{
   const [s]=shots.splice(active,1);s.img.width=0
   active=Math.max(0,Math.min(active,shots.length-1))
-  if(shots.length<=1){mode=0;gap=0;format=0}
+  if(shots.length<=1){single=false;$('#series').checked=false;mode=0;gap=0;format=0}
   refresh()
  }
  const pointers=new Map()
@@ -180,7 +208,7 @@ export function createEditor(form,change){
  canvas.onpointerdown=e=>{
   const r=canvas.getBoundingClientRect()
   const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height
-  if(!pointers.size)select(Math.max(0,boxes().findIndex(([a,b,w,h])=>x>=a&&x<=a+w&&y>=b&&y<=b+h)))
+  if(!pointers.size&&!single)select(Math.max(0,boxes().findIndex(([a,b,w,h])=>x>=a&&x<=a+w&&y>=b&&y<=b+h)))
   canvas.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId,e)
   stage.classList.add('moving')
@@ -202,6 +230,10 @@ export function createEditor(form,change){
  }
  canvas.onlostpointercapture=e=>{pointers.delete(e.pointerId);if(!pointers.size)stage.classList.remove('moving')}
  return {add,dispose(){observer.disconnect();cancelAnimationFrame(raf);for(const s of shots)s.img.width=0;shots.length=0},
+ series(){
+  if(!single||!$('#series').checked)return []
+  return shots.filter(s=>s!==current()).map(encodeShot)
+ },
  export(){
   if(!shots.length||loading)return null
   const output=document.createElement('canvas')
@@ -216,13 +248,15 @@ export function createEditor(form,change){
  }}
 }
 
-export async function albumPhoto(file){
- const shot=await decode(file)
- try{
+function encodeShot(shot){
   for(const quality of [.91,.82,.7,.55]){
    const img=shot.img.toDataURL('image/jpeg',quality)
    if(img.startsWith('data:image/jpeg')&&img.length<2796200)return {img,camera:shot.camera,takenAt:shot.takenAt}
   }
   throw Error('照片超過 2 MB')
- }finally{shot.img.width=0}
+}
+
+export async function albumPhoto(file){
+ const shot=await decode(file)
+ try{return encodeShot(shot)}finally{shot.img.width=0}
 }

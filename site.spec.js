@@ -93,6 +93,62 @@ test.afterAll(async()=>{await server?.close()})
 
 
 
+test('select IG cover and opt into publishing remaining originals',async({page})=>{
+ const images=await onlineLibrary(page)
+ await page.setViewportSize({width:390,height:844})
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
+ await page.route('https://www.instagram.com/**',r=>r.fulfill({body:'preview'}))
+ await page.goto('/')
+ await page.click('#add')
+ await page.click('.source-tabs button:last-child')
+ await page.fill('[name=post]','https://www.instagram.com/studio/p/Abc1234/')
+ await expect(page.locator('.crop-caption span')).toContainText('橫幅')
+ await page.press('.crop-window','ArrowRight')
+ await expect(page.locator('.crop-window ig-tile')).toHaveAttribute('data-x','178')
+ await page.setInputFiles('#files',fixtures.slice(0,3))
+ await expect(page.locator('#coverIndex')).toHaveValue('0')
+ await expect(page.locator('#series')).not.toBeChecked()
+ await page.selectOption('#coverIndex',{label:'第 2 張'})
+ await expect(page.locator('#orientation')).toContainText('橫幅')
+ await page.click('#rotate')
+ await expect(page.locator('#orientation')).toContainText('直幅')
+ await page.check('#series')
+ await page.fill('[name=title]','作品集')
+ await page.click('[value=public]')
+ await expect(page.locator('#modal')).toBeHidden()
+ expect(images.size).toBe(3)
+ await page.reload()
+ await page.click('#mobileList')
+ await page.click('article .info')
+ await expect(page.locator('.counter')).toContainText('3')
+ await expect.poll(()=>page.locator('.hero img').evaluate(img=>img.naturalHeight>img.naturalWidth)).toBe(true)
+ await page.click('#next')
+ await expect.poll(()=>page.locator('.hero img').evaluate(img=>img.naturalHeight<img.naturalWidth)).toBe(true)
+})
+
+test('only the chosen cover is published without series consent',async({page})=>{
+ const images=await onlineLibrary(page)
+ await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
+ await page.goto('/')
+ await page.click('#add')
+ await page.setInputFiles('#files',fixtures.slice(0,3))
+ await page.selectOption('#coverIndex',{label:'第 3 張'})
+ await page.fill('[name=title]','單張封面')
+ await page.click('[value=public]')
+ await expect(page.locator('#modal')).toBeHidden()
+ expect(images.size).toBe(1)
+ const green=await page.evaluate(async data=>{
+  const img=new Image()
+  img.src='data:image/jpeg;base64,'+data
+  await img.decode()
+  const ctx=document.createElement('canvas').getContext('2d')
+  ctx.drawImage(img,0,0,1,1)
+  const [r,g,b]=ctx.getImageData(0,0,1,1).data
+  return g>r&&g>b
+ },[...images.values()][0].toString('base64'))
+ expect(green).toBe(true)
+})
+
 let fixtures
 test.beforeAll(async({browser})=>{
  const page=await browser.newPage()
@@ -462,8 +518,9 @@ test('IG link as cover, URL account, manual overrides and adding a photo later',
  expect(errors).toEqual([])
 })
 
-test('IG thumbnail dragging, persistence, reset and hidden alias',async({page})=>{
+test('IG thumbnail dragging, persistence, reset and hidden alias without ratio',async({page})=>{
  await onlineLibrary(page)
+ await page.route('**/ig-authors?*',r=>r.fulfill({headers:{'Access-Control-Allow-Origin':testUrl},json:{authors:[]}}))
  await page.setViewportSize({width:390,height:844})
  await page.route('https://api.github.com/**',r=>r.fulfill({json:[]}))
  await page.route('https://www.instagram.com/**',r=>r.fulfill({body:'preview'}))

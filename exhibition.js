@@ -29,10 +29,23 @@ const observe=new IntersectionObserver(entries=>{
    f.tabIndex=-1
    target.append(f)
    target.resize()
+   if(endpoint&&!url.includes('/reel/'))previewData(url).then(({ratio})=>{
+    if(target.isConnected&&target.dataset.post===url&&validRatio(ratio)){
+     target.ratio=ratio
+     target.resize()
+    }
+   }).catch(()=>{})
   },isIntersecting?220:1200)
  }
 })
-const tileScale=(url,w,h)=>Math.max(w/258,h/(url.includes('/reel/')?316:180))
+const validRatio=r=>Number.isFinite(r)&&r>=.48&&r<=2
+function tileBounds(url,r){
+ if(url.includes('/reel/'))return {top:102,height:316}
+ if(!validRatio(r))return {top:76,height:180}
+ const inset=r>1.25&&r<1.5?(1.5-r)*180:0
+ return {top:61+inset,height:360*r-39-inset}
+}
+const clamp=(n,min,max)=>Math.max(min,Math.min(max,n))
 const sizes=new ResizeObserver(entries=>entries.forEach(({target})=>target.resize()))
 customElements.define('ig-tile',class extends HTMLElement{
  connectedCallback(){observe.observe(this);sizes.observe(this)}
@@ -42,10 +55,13 @@ customElements.define('ig-tile',class extends HTMLElement{
   if(!frame||!this.clientWidth||!this.clientHeight)return
   // The embed is cross-origin. Fit a central photo region in its 360px layout,
   // leaving room for the profile bar, scrollbar and carousel controls.
-  const reel=this.dataset.post.includes('/reel/')
   const w=this.clientWidth,h=this.clientHeight
-  const scale=tileScale(this.dataset.post,w,h)
-  const x=w/2-(Number(this.dataset.x)||173)*scale,y=h/2-(Number(this.dataset.y)||(reel?260:166))*scale
+  const {top,height}=tileBounds(this.dataset.post,this.ratio)
+  const scale=this.scale=Math.max(w/258,h/height)
+  const cx=clamp(Number(this.dataset.x)||173,44+w/scale/2,302-w/scale/2)
+  const yFocus=Number(this.dataset.y)||top+height/2
+  const cy=validRatio(this.ratio)?clamp(yFocus,top+h/scale/2,top+height-h/scale/2):yFocus
+  const x=w/2-cx*scale,y=h/2-cy*scale
   frame.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')'
  }
 })
@@ -70,10 +86,17 @@ export const sharingFields=`<div class="share-options"><label>所屬景點<selec
 <label class="portfolio-choice"><input type="checkbox" name="inPortfolio">加入我的公開作品地圖</label>
 <small class="portfolio-help"></small></div>`
 // Keep the embed interactive in details. On swipe cards, gestures belong to the card.
+const previews=new Map()
 function previewData(url){
- return fetch(endpoint+'/ig-authors?v=2&post='+encodeURIComponent(url),{
+ const previous=previews.get(url)
+ if(previous&&previous.until>Date.now())return previous.request
+ const request=fetch(endpoint+'/ig-authors?v=2&post='+encodeURIComponent(url),{
   signal:AbortSignal.timeout(8500),credentials:'omit',referrerPolicy:'origin'
  }).then(r=>r.ok?r.json():{})
+ if(previews.size>=100)previews.delete(previews.keys().next().value)
+ previews.set(url,{until:Date.now()+300000,request})
+ request.catch(()=>previews.delete(url))
+ return request
 }
 const mediaSizes=new ResizeObserver(entries=>entries.forEach(({target})=>target.layout()))
 customElements.define('ig-photo',class extends HTMLElement{
@@ -85,7 +108,6 @@ customElements.define('ig-photo',class extends HTMLElement{
   if(!frame||!w||!h)return
   const {top,height,focus,edge}=this.bounds
   const scale=Math.max(w/(540-edge*2),h/height)
-  const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
   const cx=clamp(focus?.x*1.5||270,w/scale/2+edge,540-edge-w/scale/2)
   const cy=clamp(focus?54+(focus.y-54)*1.5:top+height/2,top+h/scale/2,top+height-h/scale/2)
   frame.style.transform='translate('+(w/2-cx*scale)+'px,'+(h/2-cy*scale)+'px) scale('+scale+')'
@@ -113,13 +135,17 @@ export function displayPost(box,spot,swipe=false){
  function fit(ratio){
   // The public 540px-wide layout has a 54px header. Tall carousels
   // letterbox the first slide; keep the bottom call-to-action outside the crop.
-  const known=Number.isFinite(ratio)&&ratio>=.48&&ratio<=2
+  const known=validRatio(ratio)
   const inset=known&&ratio>1.25&&ratio<1.5?(1.5-ratio)*270:0
   // In swipe mode the viewer cannot use the embedded carousel controls.
   const height=known?540*ratio-inset-5-(swipe?28:0):270
   const fallbackY=spot.igFocus?.y||(url.includes('/reel/')?260:166)
   const top=known?56+inset:54+(fallbackY-54)*1.5-height/2
   media.bounds={top,height,edge:swipe?38:1,focus:swipe?spot.igFocus:null}
+  if(swipe&&known){
+   media.style.width='min(100%, '+(100*464/height)+'cqh)'
+   media.style.height='min(100%, '+(100*height/464)+'cqw)'
+  }
   if(!swipe){
    media.style.aspectRatio='538 / '+height
    media.style.setProperty('--fit-width',86*538/height+'dvh')
@@ -136,30 +162,47 @@ export function displayPost(box,spot,swipe=false){
 }
 function setupCrop(panel,initial){
  panel.classList.add('ig-crop')
- panel.innerHTML='<div class="crop-window" tabindex="0" role="group" aria-label="上下拖曳照片或用上下鍵調整縮圖"></div><div class="crop-caption"><span>上下拖曳照片調整縮圖</span><button type="button">重設</button><a target="_blank" rel="noopener noreferrer">在 IG 開啟 ↗</a></div>'
+ panel.innerHTML='<div class="crop-window" tabindex="0" role="group" aria-label="拖曳照片或用方向鍵調整縮圖"></div><div class="crop-caption"><span>上下拖曳照片調整縮圖</span><button type="button">重設</button><a target="_blank" rel="noopener noreferrer">在 IG 開啟 ↗</a></div>'
  const box=panel.firstElementChild
- let url='',focus,drag
- const center=()=>url.includes('/reel/')?260:166
+ let url='',focus,drag,ratio,manual=false
+ const center=()=>{
+  const {top,height}=tileBounds(url,ratio)
+  return Math.round(top+height/2)
+ }
  function move(y,x=focus.x){
   const min=url.includes('/reel/')?218:146
-  focus={x,y:Math.max(min,Math.min(540,Math.round(y)))}
   const tile=box.firstElementChild
-  if(tile){tile.dataset.x=x;tile.dataset.y=focus.y;tile.resize()}
+  const {top,height}=tileBounds(url,ratio)
+  const half=box.clientHeight/(tile?.scale||1)/2
+  if(validRatio(ratio)&&tile?.scale){
+   y=clamp(y,top+half,top+height-half)
+   x=clamp(x,44+half,302-half)
+  }
+  focus={x:validRatio(ratio)?clamp(Math.round(x),130,212):focus.x,y:clamp(Math.round(y),min,540)}
+  manual=true
+  if(tile){tile.dataset.x=focus.x;tile.dataset.y=focus.y;tile.resize()}
  }
- panel.querySelector('button').onclick=()=>move(center(),173)
+ function reset(){
+  focus={x:173,y:center()}
+  manual=false
+  const tile=box.firstElementChild
+  if(tile){tile.dataset.x=173;tile.dataset.y=focus.y;tile.resize()}
+ }
+ panel.querySelector('button').onclick=reset
  box.onpointerdown=e=>{
   if(!e.isPrimary||e.button!==0||!box.querySelector('iframe'))return
   box.setPointerCapture(e.pointerId)
-  drag={id:e.pointerId,start:e.clientY,y:focus.y,scale:tileScale(url,box.clientWidth,box.clientHeight)}
+  drag={id:e.pointerId,left:e.clientX,start:e.clientY,x:focus.x,y:focus.y,scale:box.firstElementChild.scale}
  }
  box.onpointermove=e=>{
-  if(drag?.id===e.pointerId)move(drag.y-(e.clientY-drag.start)/drag.scale)
+  if(drag?.id===e.pointerId)move(drag.y-(e.clientY-drag.start)/drag.scale,drag.x-(e.clientX-drag.left)/drag.scale)
  }
  box.onlostpointercapture=()=>{drag=null}
  box.onkeydown=e=>{
-  if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+  const delta={ArrowUp:[0,-5],ArrowDown:[0,5],ArrowLeft:[-5,0],ArrowRight:[5,0]}[e.key]
+  if(delta){
    e.preventDefault()
-   move(focus.y+(e.key==='ArrowUp'?-5:5))
+   move(focus.y+delta[1],focus.x+delta[0])
   }
  }
  return {
@@ -169,13 +212,24 @@ function setupCrop(panel,initial){
    if(!next){box.replaceChildren();return}
    if(next!==url){
     url=next
+    ratio=null
+    manual=!!(url===initial.post&&initial.igFocus)
+    panel.querySelector('span').textContent='拖曳調整縮圖'
     focus=url===initial.post&&initial.igFocus||{x:173,y:center()}
     panel.querySelector('a').href=url
     box.replaceChildren()
    }
    if(!box.firstChild)box.innerHTML=igTile({embedOnly:true,post:url,igFocus:focus})
   },
-  value:()=>panel.hidden||!focus||(focus.x===173&&focus.y===center())?null:focus
+  orient(r){
+   if(!validRatio(r)||url.includes('/reel/')||!box.firstChild)return
+   ratio=r
+   box.firstChild.ratio=r
+   panel.querySelector('span').textContent=(r>1.02?'直幅':r<.98?'橫幅':'正方形')+' · 拖曳調整縮圖'
+   if(!manual&&!drag)reset()
+   else box.firstChild.resize()
+  },
+  value:()=>panel.hidden||!manual?null:focus
  }
 }
 export function setupSharing(form,library,initial={},edit=false){
@@ -227,7 +281,8 @@ export function setupSharing(form,library,initial={},edit=false){
    if(!endpoint)await connect()
    if(version!==revision||!form.isConnected||!form.closest('dialog')?.open)return
    if(!endpoint)throw Error('offline')
-   const {authors=[]}=await previewData(url)
+   const {authors=[],ratio}=await previewData(url)
+   if(version===revision)crop.orient(ratio)
    names=[...new Set(authors.map(handle).filter(Boolean))].slice(0,6)
   }catch{}
   if(version!==revision||!form.isConnected||!form.closest('dialog')?.open)return
@@ -308,7 +363,7 @@ export function setupSharing(form,library,initial={},edit=false){
    section.hidden=input.disabled=!ig
    input.required=ig
    form.querySelector('#pick strong').textContent=ig?'另選封面照片（選填）':'選擇照片'
-   form.querySelector('#pick span').textContent=ig?'未另選時，地圖會使用 IG 貼文預覽':'可拖曳至此，最多 6 張組圖'
+   form.querySelector('#pick span').textContent=ig?'預設使用首圖，選取多張原照可指定第幾張當封面':'可拖曳至此，最多 6 張組圖'
    if(ig)input.focus()
    check()
   }
